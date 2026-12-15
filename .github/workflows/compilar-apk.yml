@@ -27,6 +27,10 @@ jobs:
             echo "DIR=." >> $GITHUB_ENV
           fi
 
+      - name: Correcciones
+        run: |
+          sed -i 's/R\.drawable\.guide_disc/R.drawable.g_guide_disc/' "$DIR/app/src/main/java/com/dash360/launcher/MainActivity.kt"
+
       - name: Compilar
         run: |
           cd "$DIR"
