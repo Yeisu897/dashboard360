@@ -24,6 +24,7 @@ class MainActivity : Activity() {
         game = GameView(this)
         setContentView(game)
         immersive()
+        if (intent.getBooleanExtra("export", false)) game.post { game.exportAssets(java.io.File(filesDir, "assets")) }
     }
 
     private fun immersive() {

@@ -485,7 +485,15 @@ class GameView(val act: MainActivity) : View(act) {
         c.drawColor(Color.rgb(70, 175, 230))
         c.save()
         c.translate(W / 2, H / 2); c.scale(zoom, zoom); c.translate(-camX, -camY)
-        val vl = toWX(0f) - 150; val vr = toWX(W) + 150; val vt = toWY(0f) - 300; val vb = toWY(H) + 150
+        drawWorld(c, toWX(0f) - 150, toWX(W) + 150, toWY(0f) - 300, toWY(H) + 150)
+        c.restore()
+        drawNight(c, W, H)
+        drawHud(c, W, H)
+    }
+
+    private var exporting = false
+
+    private fun drawWorld(c: Canvas, vl: Float, vr: Float, vt: Float, vb: Float) {
         // mar con olitas
         stroke.shader = null; stroke.strokeWidth = 5f; stroke.color = Color.argb(110, 255, 255, 255)
         for (k in 0 until 14) {
@@ -537,11 +545,13 @@ class GameView(val act: MainActivity) : View(act) {
         items.add(P.cafe.second to { cafe(c, false) })
         items.add(P.park.second + 40f to { park(c) })
         for (x in listOf(400f, 800f, 1100f, 1650f, 2100f)) items.add(445f to { lamp(c, x, 440f, false) })
-        for (m in world.monitos) if (m.state != St.INSIDE && m.state != St.HELD) items.add(m.y to { drawMonito(c, m, 0f) })
+        if (!exporting) for (m in world.monitos) if (m.state != St.INSIDE && m.state != St.HELD) items.add(m.y to { drawMonito(c, m, 0f) })
         items.sortBy { it.first }
         for ((_, f) in items) f()
-        world.byId(held)?.let { drawMonito(c, it, 40f) }
-        c.restore()
+        if (!exporting) world.byId(held)?.let { drawMonito(c, it, 40f) }
+    }
+
+    private fun drawNight(c: Canvas, W: Float, H: Float) {
         // noche
         val nf = nightF()
         if (nf > 0f) {
@@ -552,8 +562,6 @@ class GameView(val act: MainActivity) : View(act) {
             for (x in listOf(400f, 800f, 1100f, 1650f, 2100f)) lamp(c, x, 440f, true)
             c.restore()
         }
-        // tocar edificios y monitos
-        drawHud(c, W, H)
     }
 
     private fun tree(c: Canvas, tr: Tree) {
@@ -576,6 +584,7 @@ class GameView(val act: MainActivity) : View(act) {
     private val roofs = intArrayOf(Color.rgb(220, 80, 70), Color.rgb(70, 120, 210), Color.rgb(70, 160, 90), Color.rgb(220, 110, 160), Color.rgb(140, 90, 200), Color.rgb(230, 160, 50))
 
     private fun badge(c: Canvas, x: Float, y: Float, s: String) {
+        if (exporting) return
         text.typeface = bold; text.textSize = 26f
         val tw = text.measureText(s)
         rr.set(x - tw / 2 - 14f, y - 30f, x + tw / 2 + 14f, y + 8f)
@@ -929,6 +938,48 @@ class GameView(val act: MainActivity) : View(act) {
         world.money -= cost
         if (cost == 10) { m.hunger = 100f; m.agent?.start("laugh", 1.5f); m.agent?.bubble("😋", Color.rgb(255, 120, 0)); if (m.wish == 1) fulfill(m) else toast("${m.name}: ¡Qué rico!") }
         else { m.fun_ = min(100f, m.fun_ + 40f); m.agent?.start("love", 1.8f); if (m.wish == 2) fulfill(m) else toast("${m.name}: ¡Gracias por el regalo!") }
+    }
+
+    // =================================================================== exportar los dibujos a PNG
+    fun exportAssets(dir: java.io.File) {
+        dir.mkdirs()
+        exporting = true
+        val oldZoom = zoom; zoom = 1f
+        fun save(name: String, w: Int, h: Int, draw: (Canvas) -> Unit) {
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            draw(Canvas(b))
+            java.io.FileOutputStream(java.io.File(dir, "$name.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            b.recycle()
+        }
+        fun slug(n: String) = n.lowercase().replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u").replace(" ", "_")
+        runCatching {
+            Furn.kinds.forEachIndexed { k, kind ->
+                save("mueble_%02d_%s".format(k, slug(kind.name)), 512, 512) { c ->
+                    Furn.draw(c, k, 256f, if (kind.wall || k == 8) 256f else 470f, 200f, kind.color, false, 0f, 4)
+                }
+            }
+            P.houses.forEachIndexed { i, (hx, hy) -> save("casa_${i + 1}", 300, 280) { c -> c.translate(150f - hx, 260f - hy); house(c, i, false) } }
+            save("oficina", 380, 440) { c -> c.translate(190f - P.office.first, 420f - P.office.second); office(c, false) }
+            save("escuela", 460, 380) { c -> c.translate(230f - P.school.first, 350f - P.school.second); school(c, false) }
+            save("cafe", 460, 300) { c -> c.translate(230f - P.cafe.first, 250f - P.cafe.second); cafe(c, false) }
+            save("parque", 460, 260) { c -> c.translate(230f - P.park.first, 135f - P.park.second); park(c) }
+            for (k in 0 until 3) save("arbol_${k + 1}", 200, 220) { c -> tree(c, Tree(100f, 205f, 1f, k)) }
+            save("farol", 60, 150) { c -> lamp(c, 30f, 140f, false) }
+            save("mapa_isla_completa", P.W.toInt(), P.H.toInt()) { c ->
+                c.drawColor(Color.rgb(70, 175, 230)); drawWorld(c, -500f, P.W + 500f, -500f, P.H + 500f)
+            }
+            save("icono_app", 512, 512) { c ->
+                val d = act.resources.getDrawable(R.drawable.ic_monito, null); d.setBounds(0, 0, 512, 512); d.draw(c)
+            }
+            // un monito de ejemplo en sus 4 vistas
+            world.monitos.firstOrNull()?.let { m ->
+                for (v in 0 until 4) save("monito_ejemplo_vista_$v", 300, 340) { c ->
+                    val b = kit.render(m.cfg, 330, view = v); c.drawBitmap(b, (300 - b.width) / 2f, 5f, bmp)
+                }
+            }
+            java.io.File(dir, "listo.txt").writeText("ok")
+        }
+        zoom = oldZoom; exporting = false
     }
 
     // =================================================================== casa por dentro
