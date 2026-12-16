@@ -37,3 +37,4 @@ jobs:
           tag_name: capturas-${{ github.run_number }}
           name: Capturas ${{ github.run_number }}
           files: capturas.zip
+          make_latest: false
