@@ -36,11 +36,11 @@ jobs:
           cd "$DIR"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Dashboard360.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/ConsLauncher.apk"
 
       - name: Publicar APK para descargar
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: Dashboard 360 (compilación ${{ github.run_number }})
-          files: Dashboard360.apk
+          name: ConsLauncher (compilación ${{ github.run_number }})
+          files: ConsLauncher.apk
