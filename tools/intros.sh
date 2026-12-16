@@ -27,7 +27,7 @@ shot() { sleep ${2:-7}; adb exec-out screencap -p > shots/$1.png; }
 key() { adb shell input keyevent $1; sleep 0.6; }
 open_app() { adb shell am start -n $PKG/.MainActivity; }
 
-for c in ps1 gb n64 switch; do
+for c in ps1 gb n64 dreamcast; do
   prefs $c true true; adb shell settings put system user_rotation 1; open_app; shot ${c}_a 3; shot ${c}_b 4; shot ${c}_c 12
 done
 ls -la shots
