@@ -15,7 +15,7 @@ prefs() { # $1 consola  $2 elegida(true/false)  $3 horizontal
   <boolean name="console_chosen" value="$2" />
   <boolean name="ask_console" value="false" />
   <boolean name="ask_profile" value="false" />
-  <int name="intro_mode" value="2" />
+  <int name="intro_mode" value="0" />
   <boolean name="land" value="$3" />
 </map>
 XML
@@ -28,6 +28,6 @@ key() { adb shell input keyevent $1; sleep 0.6; }
 open_app() { adb shell am start -n $PKG/.MainActivity; }
 
 for c in ps1 gb n64 dreamcast; do
-  prefs $c true true; adb shell settings put system user_rotation 1; open_app; shot ${c}_a 3; shot ${c}_b 4; shot ${c}_c 12
+  prefs $c true true; adb shell settings put system user_rotation 1; open_app; shot ${c}_a 2; shot ${c}_b 2; shot ${c}_c 14
 done
 ls -la shots
