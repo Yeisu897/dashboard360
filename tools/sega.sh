@@ -28,7 +28,7 @@ key() { adb shell input keyevent $1; sleep 0.6; }
 open_app() { adb shell am start -n $PKG/.MainActivity; }
 
 for c in genesis dreamcast atari; do
-  prefs $c true true; adb shell settings put system user_rotation 1; open_app; shot ${c} 6
+  prefs $c true true; adb shell settings put system user_rotation 1; open_app; shot ${c} 9
 done
 prefs genesis true true; open_app; sleep 5; key DPAD_RIGHT; key BACK; shot genesis_md 2
 prefs dreamcast true true; open_app; sleep 6; key DPAD_RIGHT; shot dreamcast_file 2
