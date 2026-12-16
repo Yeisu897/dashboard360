@@ -38,7 +38,7 @@ jobs:
         run: |
           cd "$DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon || (sleep 60; ./gradlew assembleDebug --no-daemon) || (sleep 120; ./gradlew assembleDebug --no-daemon)
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/ConsLauncher.apk"
 
       - name: Publicar APK para descargar

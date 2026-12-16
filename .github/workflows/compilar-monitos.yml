@@ -23,7 +23,7 @@ jobs:
         run: |
           cd monitos
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon || (sleep 60; ./gradlew assembleDebug --no-daemon) || (sleep 120; ./gradlew assembleDebug --no-daemon)
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Monitos.apk"
       - name: Publicar APK
         uses: softprops/action-gh-release@v2
