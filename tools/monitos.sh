@@ -11,8 +11,8 @@ shot() { sleep ${2:-3}; adb exec-out screencap -p > shots/$1.png; }
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity
 shot 01_isla 6
-adb shell input tap 780 190; shot 02_tarjeta 2
-adb shell input keyevent BACK; sleep 25; shot 03_isla_despues 1
+adb shell input tap 727 125; shot 02_tarjeta 2
+adb shell input tap 1200 60; sleep 25; shot 03_isla_despues 1
 adb shell input tap 1154 993; shot 04_casa 3
 adb shell input keyevent BACK; adb shell input tap 872 993; shot 05_lista 3
 adb shell input keyevent BACK; adb shell input tap 589 993; shot 06_editor 4

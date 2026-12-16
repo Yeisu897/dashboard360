@@ -146,7 +146,7 @@ class GameView(val act: MainActivity) : View(act) {
         val now = System.nanoTime()
         val dt = if (last == 0L) 0f else min(0.05f, (now - last) / 1e9f)
         last = now; t += dt
-        if (zoom == 0f && width > 0) { zoom = (height / 900f).coerceIn(minZoom(), maxZoom()); clampCam() }
+        if (zoom == 0f && width > 0) { zoom = (min(width, height) / 800f).coerceIn(minZoom(), maxZoom()); clampCam() }
         if (running) update(dt)
         hits.clear()
         when (mode) {
