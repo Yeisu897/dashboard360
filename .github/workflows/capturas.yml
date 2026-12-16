@@ -2,6 +2,10 @@ name: Capturas
 
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: "capturas o debug"
+        default: "capturas"
 
 permissions:
   contents: write
@@ -28,9 +32,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash tools/capturas.sh
+          script: bash tools/${{ inputs.script }}.sh
       - name: Empaquetar
-        run: cd shots && zip -q ../capturas.zip *.png
+        run: cd shots && zip -q ../capturas.zip *
       - name: Publicar capturas
         uses: softprops/action-gh-release@v2
         with:
