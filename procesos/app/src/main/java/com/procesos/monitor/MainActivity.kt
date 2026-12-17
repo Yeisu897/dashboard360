@@ -766,8 +766,9 @@ class MainActivity : Activity() {
                     val s = CpuBench.stressStep(3000); if (first == 0) first = s
                     scores.add(s.toFloat()); temps.add(BatteryTest.intent(this)?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0)?.div(10f) ?: 0f)
                     val left = (end - System.currentTimeMillis()) / 1000
+                    val sc = scores.toList(); val tc = temps.toList()
                     h.post {
-                        chart.set(scores.map { it / (first * 1.15f) }, "$s pts"); tchart.set(temps.map { (it - 20f) / 30f }, "${temps.last().toInt()} °C")
+                        chart.set(sc.map { it / (first * 1.15f) }, "$s pts"); tchart.set(tc.map { (it - 20f) / 30f }, "${tc.last().toInt()} °C")
                         st.text = "Corriendo… faltan ${left.coerceAtLeast(0)} s"
                     }
                 }
@@ -838,8 +839,8 @@ class MainActivity : Activity() {
                 val end = System.currentTimeMillis() + 180_000
                 while (drainOn && System.currentTimeMillis() < end) {
                     Thread.sleep(1000); samples.add(BatteryTest.current(this).first.toFloat())
-                    val left = (end - System.currentTimeMillis()) / 1000; val avg = samples.average()
-                    h.post { val mx = maxOf(samples.max(), 1f); chart.set(samples.map { it / (mx * 1.1f) }, "${samples.last().toInt()} mA"); dst.text = "Midiendo (${if (heavy) "uso pesado" else "uso ligero"})… faltan ${left.coerceAtLeast(0)} s · promedio ${avg.toInt()} mA" }
+                    val left = (end - System.currentTimeMillis()) / 1000; val avg = samples.average(); val sm = samples.toList()
+                    h.post { val mx = maxOf(sm.max(), 1f); chart.set(sm.map { it / (mx * 1.1f) }, "${sm.last().toInt()} mA"); dst.text = "Midiendo (${if (heavy) "uso pesado" else "uso ligero"})… faltan ${left.coerceAtLeast(0)} s · promedio ${avg.toInt()} mA" }
                 }
                 val ok = System.currentTimeMillis() >= end
                 drainOn = false; workers.forEach { it.join(200) }
@@ -1435,19 +1436,20 @@ class ScreenTestView(ctx: Context) : View(ctx) {
     }
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        p.shader = null; p.style = Paint.Style.FILL
+        val d = resources.displayMetrics.density
+        p.shader = null; p.style = Paint.Style.FILL; p.color = Color.BLACK
         when (step) {
             0 -> c.drawColor(Color.BLACK); 1 -> c.drawColor(Color.WHITE); 2 -> c.drawColor(Color.RED); 3 -> c.drawColor(Color.GREEN); 4 -> c.drawColor(Color.BLUE); 5 -> c.drawColor(0xFF808080.toInt())
             6 -> { val cols = intArrayOf(Color.WHITE, Color.RED, Color.GREEN, Color.BLUE); for (i in 0..3) { p.shader = android.graphics.LinearGradient(0f, 0f, w, 0f, Color.BLACK, cols[i], android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, h * i / 4, w, h * (i + 1) / 4, p) }; p.shader = null
                 for (k in 0 until 16) { p.color = Color.rgb(k * 17, k * 17, k * 17); c.drawRect(w * k / 16, h * 0.46f, w * (k + 1) / 16, h * 0.54f, p) } }
             7 -> { c.drawColor(Color.WHITE); p.color = Color.BLACK; var x = 0f; while (x < w / 2) { c.drawRect(x, 0f, x + 1, h / 2, p); x += 2 }; var y = 0f; while (y < h / 2) { c.drawRect(w / 2, y, w, y + 1, p); y += 2 }
-                p.textSize = 9f; for (i in 0 until 30) c.drawText("Nitidez ABCDEFGHIJ abcdefghij 0123456789 ¿Se lee bien?", 8f, h / 2 + 20f + i * 12f, p)
-                p.textSize = 14f; for (i in 0 until 12) c.drawText("Texto mediano: si se ve borroso, la pantalla o la resolución es baja", 8f, h * 0.8f + i * 18f, p) }
+                p.textSize = 7f * d; for (i in 0 until 14) c.drawText("Nitidez ABCDEFGHIJ abcdefghij 0123456789 ¿Se lee bien?", 8f, h / 2 + 12f * d + i * 9f * d, p)
+                p.textSize = 11f * d; for (i in 0 until 6) c.drawText("Texto mediano: ¿se ve nítido o borroso?", 8f, h * 0.8f + i * 15f * d, p) }
             8 -> { c.drawColor(0xFF0A0F1C.toInt()); p.color = 0x2222D3FF; var gx = 0f; while (gx < w) { c.drawLine(gx, 0f, gx, h, p); gx += 60 }; var gy = 0f; while (gy < h) { c.drawLine(0f, gy, w, gy, p); gy += 60 }
                 p.style = Paint.Style.STROKE; p.strokeWidth = 10f; p.color = 0xFF3DFFA8.toInt(); p.strokeCap = Paint.Cap.ROUND; c.drawPath(trail, p) }
             else -> { onExit?.invoke(); return }
         }
-        p.style = Paint.Style.FILL; p.shader = null; p.textSize = 34f; p.textAlign = Paint.Align.CENTER
+        p.style = Paint.Style.FILL; p.shader = null; p.textSize = 13f * d; p.textAlign = Paint.Align.CENTER
         p.color = if (step == 1 || step == 7) 0x88000000.toInt() else 0x88FFFFFF.toInt()
         c.drawText(if (step == 8) "Táctil: dibuja por toda la pantalla · toca aquí arriba para salir" else "${names[step]} (${step + 1}/9) · busca puntos raros · toca para seguir", w / 2, h * 0.05f, p)
         p.textAlign = Paint.Align.LEFT

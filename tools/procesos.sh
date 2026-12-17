@@ -23,13 +23,8 @@ adb shell input swipe 540 1700 540 500 400; shot 2b_juegos 2
 tap "Apps"; shot 3_apps 5
 adb shell input tap 735 2240; shot 4_sistema 4
 tap "Más"; shot 5_mas 3
-tap "Pantalla"; shot 6_pantalla 3
-tap "▶  Iniciar prueba de pantalla"; shot 6b_negro 1; for k in 1 2 3 4 5 6; do adb shell input tap 540 1200; sleep 0.3; done; shot 6c_degradado 1; adb shell input tap 540 1200; shot 6d_nitidez 1
+tap "Pantalla"; sleep 2; tap "▶  Iniciar prueba de pantalla"; sleep 1; for k in 1 2 3 4 5 6; do adb shell input tap 540 1200; sleep 0.3; done; shot 6c_degradado 1; adb shell input tap 540 1200; shot 6d_nitidez 1
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
-tap "Prueba de CPU"; sleep 2; tap "▶  INICIAR PRUEBA DE CPU"; shot 7_cpu_corriendo 6; shot 7b_cpu_fin 18
-adb shell input keyevent BACK; sleep 2
-tap "Prueba de GPU"; sleep 2; tap "▶  INICIAR PRUEBA DE GPU"; shot 8_gpu_corriendo 5; shot 8b_gpu_fin 22
-adb shell input keyevent BACK; sleep 2
-tap "Prueba de estrés"; sleep 2; tap "▶  INICIAR ESTRÉS (3 min)"; shot 10_estres 25
+tap "Prueba de estrés"; sleep 2; tap "▶  INICIAR ESTRÉS (3 min)"; shot 10_estres 25; shot 10b_estres 15
 adb logcat -d | grep -iE "FATAL|AndroidRuntime: (java|Caused)" | tail -30 > shots/log.txt
 ls -la shots
