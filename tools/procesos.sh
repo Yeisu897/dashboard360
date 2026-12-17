@@ -8,26 +8,25 @@ adb install -r -g P.apk
 adb shell appops set $PKG GET_USAGE_STATS allow
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
-# abrir algunas apps para que haya historial
 for a in com.android.settings com.android.contacts com.android.dialer com.android.deskclock; do adb shell monkey -p $a -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 2; adb shell input keyevent HOME; sleep 1; done
 shot() { sleep ${2:-3}; adb exec-out screencap -p > shots/$1.png; }
+tap() { adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.xml /tmp/u.xml >/dev/null
+  X=$(grep -o "text=\"$1\"[^>]*bounds=\"\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]" /tmp/u.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -2 | tr -d '[]' | tr ',' ' ' | tr '\n' ' ')
+  if [ -n "$X" ]; then set -- $X; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); else echo "NO $1"; fi; }
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity
-shot 1_monitor 5
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb pull /sdcard/ui.xml shots/ui.xml
-X=$(grep -o 'text="Sistema"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
-adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 4
-adb shell uiautomator dump /sdcard/ui2.xml >/dev/null; adb pull /sdcard/ui2.xml shots/ui2.xml
-X=$(grep -o 'text="Probar mi Internet"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui2.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
-set -- $X; adb shell input tap $(( $1 + 40 )) $(( $2 + 20 )); sleep 3
-adb shell input keyevent BACK; sleep 1
-adb shell uiautomator dump /sdcard/ui3.xml >/dev/null; adb pull /sdcard/ui3.xml shots/ui3.xml
-X=$(grep -o 'text="Probar mi Internet"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui3.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
-if [ -n "$X" ]; then set -- $X; adb shell input tap $(( $1 + 40 )) $(( $2 + 20 )); sleep 3; fi
-adb shell uiautomator dump /sdcard/ui4.xml >/dev/null; adb pull /sdcard/ui4.xml shots/ui4.xml
-X=$(grep -o 'text="INICIAR"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui4.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
-shot 7_speed_inicio 1
-set -- $X; adb shell input tap $(( $1 + 100 )) $(( $2 + 30 )); shot 8_speed_corriendo 7; shot 9_speed_final 20
-adb shell input swipe 540 1800 540 600 400; shot 9b_speed_gen 2
+shot 1_inicio 6
+tap "OPTIMIZAR"; shot 1b_optimizando 1; shot 1c_optimizado 3
+tap "Juegos"; shot 2_juegos 4
+tap "Apps"; shot 3_apps 5
+tap "Sistema"; shot 4_sistema 4
+tap "Más"; shot 5_mas 3
+tap "Sonido"; shot 6_sonido 3
+adb shell input swipe 540 1700 540 500 400; shot 6b_sonido 2
+tap "‹  Más"; tap "Almacenamiento"; shot 7_almacenamiento 8
+tap "‹  Más"; tap "Tiempo de uso"; shot 8_uso 6
+tap "‹  Más"; tap "Prueba de video"; shot 9_video 3
+tap "▶  INICIAR PRUEBA"; shot 9b_video_corriendo 3; shot 9c_video_fin 8
+adb shell input swipe 540 1700 540 400 400; shot 9d_codecs 2
 adb logcat -d | grep -iE "FATAL|AndroidRuntime: (java|Caused)" | tail -30 > shots/log.txt
 ls -la shots
