@@ -2,7 +2,7 @@
 set -x
 PKG=com.procesos.monitor
 mkdir -p shots
-TAG=$(curl -s "https://api.github.com/repos/Yeisu897/dashboard360/releases?per_page=40" | grep -o '"tag_name": *"procesos-[^"]*"' | head -1 | cut -d'"' -f4)
+TAG=$(curl -s "https://api.github.com/repos/Yeisu897/dashboard360/releases?per_page=40" | grep -o '"tag_name": *"procesos-[^"]*"' | cut -d'"' -f4 | sort -V | tail -1)
 curl -sL -o P.apk https://github.com/Yeisu897/dashboard360/releases/download/$TAG/Procesos.apk
 adb install -r -g P.apk
 adb shell appops set $PKG GET_USAGE_STATS allow
