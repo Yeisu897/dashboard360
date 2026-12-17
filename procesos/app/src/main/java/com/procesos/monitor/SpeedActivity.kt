@@ -285,6 +285,7 @@ class SpeedActivity : Activity() {
         val line = "${System.currentTimeMillis()}|$ping|$down|$up|${netLabel()}"
         val old = sp.getString("speed", "")!!.split("\n").filter { it.isNotBlank() }
         sp.edit().putString("speed", (listOf(line) + old).take(15).joinToString("\n")).apply()
+        Logros.add(this, "speed", 1)
     }
     private fun drawHistory() {
         while (histBox.childCount > 1) histBox.removeViewAt(1)

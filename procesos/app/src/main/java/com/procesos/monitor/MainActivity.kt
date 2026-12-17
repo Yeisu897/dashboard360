@@ -40,13 +40,23 @@ import kotlin.math.min
 private const val BG = 0xFF060A14.toInt()
 private const val CARD = 0xB3111A2E.toInt()          // cristal oscuro
 private const val CARD2 = 0x99263A5E.toInt()
-private const val GREEN = 0xFF3DFFA8.toInt()
+private var GREEN = 0xFF3DFFA8.toInt()
 private const val ORANGE = 0xFFFFB13D.toInt()
 private const val RED = 0xFFFF4D6D.toInt()
-private const val BLUE = 0xFF22D3FF.toInt()
-private const val PINK = 0xFFFF3DCB.toInt()
+private var BLUE = 0xFF22D3FF.toInt()
+private var PINK = 0xFFFF3DCB.toInt()
 private const val SUB = 0xFF9DB0CF.toInt()
-private const val EDGE = 0x5522E3FF                  // borde neón de las tarjetas
+private var EDGE = 0x5522E3FF                  // borde neón de las tarjetas
+
+class Theme(val name: String, val c1: Int, val c2: Int, val c3: Int)
+private val THEMES = listOf(
+    Theme("Neón (azul y rosa)", 0xFF3DFFA8.toInt(), 0xFF22D3FF.toInt(), 0xFFFF3DCB.toInt()),
+    Theme("Rojo gamer", 0xFFFF8A3D.toInt(), 0xFFFF2D55.toInt(), 0xFFFFD23D.toInt()),
+    Theme("Morado galaxia", 0xFFB98CFF.toInt(), 0xFF7C5CFF.toInt(), 0xFFFF5CD6.toInt()),
+    Theme("Verde Matrix", 0xFF3DFF6E.toInt(), 0xFF00E5A0.toInt(), 0xFFB6FF3D.toInt()),
+    Theme("Hielo", 0xFFBFF6FF.toInt(), 0xFF5AC8FA.toInt(), 0xFFE0E7FF.toInt()),
+    Theme("Dorado", 0xFFFFE08A.toInt(), 0xFFFFB800.toInt(), 0xFFFF6B3D.toInt()))
+private fun applyTheme(i: Int) { val t = THEMES[i.coerceIn(0, THEMES.size - 1)]; GREEN = t.c1; BLUE = t.c2; PINK = t.c3; EDGE = (t.c2 and 0x00FFFFFF) or 0x55000000 }
 
 fun dur(ms: Long): String {
     val m = ms / 60000
@@ -97,6 +107,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- pantalla
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyTheme(getSharedPreferences("procesos", MODE_PRIVATE).getInt("tema", 0))
         prefs = Prefs(this)
         window.statusBarColor = BG; window.navigationBarColor = 0xFF070C18.toInt()
         rootFrame = FrameLayout(this).apply { setBackgroundColor(BG) }
@@ -126,7 +137,9 @@ class MainActivity : Activity() {
         thread { Root.check() }
         if (Sys.hasUsage(this)) show(0) else { sub = 2; show(4) }
         thread { SysInfo.loadGpu() }
-        if (GameStore(this).barOn && Sys.hasUsage(this) && GameService.canOverlay(this) && !GameService.running) runCatching { GameService.start(this) }
+        if (Sys.hasUsage(this)) runCatching { GameService.sync(this) }
+        runCatching { ProcWidget.refresh(this) }
+        if (intent?.getBooleanExtra("haptic", false) == true) { show(1); h.postDelayed({ startHaptic() }, 500) }
     }
 
     override fun onResume() { super.onResume(); resumed = true; when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
@@ -137,7 +150,8 @@ class MainActivity : Activity() {
     }
 
     private fun show(i: Int) {
-        CpuBench.cancel = true; stressOn = false; drainOn = false; keepOn(false)
+        CpuBench.cancel = true; stressOn = false; drainOn = false; keepOn(false); padTest = null; keysT = null
+        sensorL?.let { (getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager).unregisterListener(it) }; sensorL = null
         tab = i
         tabs.forEachIndexed { k, t ->
             t.background = if (k == i) round(0x3322D3FF, 16f, 0x8822D3FF.toInt()) else null
@@ -145,7 +159,7 @@ class MainActivity : Activity() {
             t.animate().scaleX(if (k == i) 1.08f else 1f).scaleY(if (k == i) 1.08f else 1f).setDuration(160).start()
         }
         content.removeAllViews()
-        when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); 3 -> soundTab(); 4 -> storageTab(); 5 -> usageTab(); 6 -> videoTab(); 7 -> displayTab(); 8 -> cpuTab(); 9 -> gpuTab(); 10 -> batteryTab(); 11 -> stressTab(); else -> moreTab() } }
+        when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); 3 -> soundTab(); 4 -> storageTab(); 5 -> usageTab(); 6 -> videoTab(); 7 -> displayTab(); 8 -> cpuTab(); 9 -> gpuTab(); 10 -> batteryTab(); 11 -> stressTab(); 12 -> padTestTab(); 13 -> cleanerTab(); 14 -> wifiTab(); 15 -> dataTab(); 16 -> autoTab(); 17 -> benchHistTab(); 18 -> hardwareTab(); 19 -> logrosTab(); 20 -> themeTab(); else -> moreTab() } }
         content.getChildAt(0)?.let { it.alpha = 0f; it.translationY = px(18f).toFloat(); it.animate().alpha(1f).translationY(0f).setDuration(260).start() }
     }
 
@@ -206,7 +220,10 @@ class MainActivity : Activity() {
         val g2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10f), px(8f), px(10f), 0) }
         g2.addView(tile("📱", "Apps activas", "Ciérralas o detenlas", GREEN) { show(2) }, lp(0, -2, 1f).apply { setMargins(px(4f), 0, px(4f), 0) })
         g2.addView(tile("🕘", "Historial", "Quién corrió atrás", ORANGE) { sub = 1; show(4) }, lp(0, -2, 1f).apply { setMargins(px(4f), 0, px(4f), 0) })
-        col.addView(g1); col.addView(g2)
+        val g3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10f), px(8f), px(10f), 0) }
+        g3.addView(tile("🗑️", "Limpiador", "Archivos basura", PINK) { sub = 13; show(4) }, lp(0, -2, 1f).apply { setMargins(px(4f), 0, px(4f), 0) })
+        g3.addView(tile("🔋", "Ahorro extremo", "Un toque y dura más", ORANGE) { extremeSaver() }, lp(0, -2, 1f).apply { setMargins(px(4f), 0, px(4f), 0) })
+        col.addView(g1); col.addView(g2); col.addView(g3)
         content.addView(scroll(col))
         tick()
     }
@@ -239,6 +256,7 @@ class MainActivity : Activity() {
         health.spin(true); health.set(0f, "…", "OPTIMIZANDO", BLUE); healthTxt.text = "Cerrando apps en segundo plano…"
         thread {
             val r = Boost.apply(this, null)
+            Logros.add(this, "opt", 1); Logros.add(this, "mb", r.mb)
             Thread.sleep(900)
             h.post {
                 boosting = false; health.spin(false)
@@ -282,13 +300,14 @@ class MainActivity : Activity() {
                 gs.barOn = v
                 if (v) { if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
                     runCatching { GameService.start(this@MainActivity) }; toast("Game Bar activada: abre un juego") }
-                else if (!AudioBoost.anyOn(this@MainActivity)) { GameService.stop(this@MainActivity) }
+                else GameService.sync(this@MainActivity)
                 h.postDelayed({ show(1) }, 300)
             } })
         barCard.addView(br)
         if (Build.MANUFACTURER.equals("HUAWEI", true) || Build.MANUFACTURER.equals("HONOR", true))
             barCard.addView(text("En Huawei: Ajustes → Batería → Inicio de apps → Procesos → manual y todo activado, para que la burbuja no se cierre.", 12f, ORANGE).apply { setPadding(0, px(8f), 0, 0) })
         col.addView(barCard)
+        gameExtras(col)
         // lista de juegos
         val listCard = card(head("Tus juegos"))
         col.addView(listCard)
@@ -351,6 +370,7 @@ class MainActivity : Activity() {
         ring.spin(true); ring.set(0f, "🚀", "GAME BOOST", PINK)
         thread {
             val r = Boost.apply(this, g.pkg)
+            Logros.add(this, "boost", 1); Logros.add(this, "mb", r.mb)
             h.post { ring.spin(false); ring.set(1f, "+${r.mb}", "MB LIBRES", GREEN); msg.text = "${r.done.joinToString(" · ").ifEmpty { "Listo" }}\n¡A jugar!" }
             Thread.sleep(1300)
             h.post {
@@ -371,6 +391,11 @@ class MainActivity : Activity() {
             addView(text("›", 26f, BLUE, true))
             setOnClickListener { run() }
         }
+        col.addView(head("  HERRAMIENTAS", 13f, SUB).apply { setPadding(px(18f), px(6f), 0, px(2f)) })
+        col.addView(big("🗑️", "Limpiador", "APKs, temporales, miniaturas y fotos duplicadas") { sub = 13; show(4) })
+        col.addView(big("📡", "Analizador de Wi-Fi", "Redes cercanas, canales y cuál conviene") { sub = 14; show(4) })
+        col.addView(big("📶", "Uso de datos", "Datos móviles por app y alerta de límite") { sub = 15; show(4) })
+        col.addView(big("🤖", "Automático y widget", "Optimizar solo, ahorro extremo, widget") { sub = 16; show(4) })
         col.addView(big("🔊", "Sonido", "Amplificador de volumen, ecualizador y control por canal") { sub = 3; show(4) })
         col.addView(big("💾", "Almacenamiento", "Capacidad, espacio libre y apps que más ocupan") { sub = 4; show(4) })
         col.addView(big("⏱️", "Tiempo de uso", "Cuánto usas el cel hoy y en la semana, por app") { sub = 5; show(4) })
@@ -380,9 +405,15 @@ class MainActivity : Activity() {
         col.addView(big("🎮", "Prueba de GPU", "Gráficos 3D: FPS en 3 escenas") { sub = 9; show(4) })
         col.addView(big("🔥", "Prueba de estrés", "3 min al 100%: ¿se calienta y baja la velocidad?") { sub = 11; show(4) })
         col.addView(big("🔋", "Prueba de batería", "Salud, capacidad real, cargador y duración") { sub = 10; show(4) })
+        col.addView(big("🔧", "Prueba de hardware", "Bocinas, micrófono, vibración, linterna, sensores") { sub = 18; show(4) })
+        col.addView(big("📈", "Historial de pruebas", "Compara tus resultados con el tiempo") { sub = 17; show(4) })
         col.addView(big("🎬", "Prueba de video", "Fluidez, FPS, pantalla y formatos de video") { sub = 6; show(4) })
         col.addView(big("🕘", "Historial de segundo plano", "Las últimas apps que corrieron sin estar en pantalla") { sub = 1; show(4) })
         col.addView(big("🌐", "Prueba de velocidad", "Ping, bajada, subida y tu versión de Wi-Fi") { startActivity(Intent(this, SpeedActivity::class.java)) })
+        col.addView(head("  TÚ", 13f, SUB).apply { setPadding(px(18f), px(12f), 0, px(2f)) })
+        col.addView(big("🏆", "Logros", "Tus medallas y estadísticas") { sub = 19; show(4) })
+        col.addView(big("🎨", "Temas", "Cambia los colores de la app") { sub = 20; show(4) })
+        col.addView(big("🕹️", "Probar mi control", "Ve en vivo los botones y joysticks") { sub = 12; show(4) })
         col.addView(big("⚙️", "Ajustes y permisos", "Acceso al uso, accesibilidad, lista blanca") { sub = 2; show(4) })
         col.addView(big("📊", "Sistema completo", "CPU, GPU, memoria, temperaturas, rendimiento") { show(3) })
         content.addView(scroll(col))
@@ -635,6 +666,18 @@ class MainActivity : Activity() {
             bc.addView(r)
         }
         col.addView(bc)
+        // modo noche
+        val nc = card(head("🌙 MODO NOCHE (luz azul)"), text("Pone un filtro cálido encima de todo para cansar menos la vista de noche.", 13f, SUB))
+        if (!GameService.canOverlay(this)) nc.addView(button("Permitir mostrar sobre otras apps", ORANGE, Color.BLACK, true) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }.apply { layoutParams = lp().apply { topMargin = px(6f) } })
+        else {
+            nc.addView(switchRow("Activar filtro", Auto.b(this, "night"), ORANGE) { Auto.set(this, "night", it); if (it) Logros.add(this, "night", 1) })
+            nc.addView(text("Intensidad", 13.5f)); nc.addView(seek(100, Auto.i(this, "nlevel", 40), ORANGE) { Auto.p(this).edit().putInt("nlevel", it).apply() })
+            nc.addView(switchRow("Solo de noche (horario)", Auto.b(this, "nightsched")) { Auto.set(this, "nightsched", it) })
+            val fr = listOf(19, 20, 21, 22, 23); val to = listOf(5, 6, 7, 8, 9)
+            nc.addView(text("Desde", 12.5f, SUB)); nc.addView(chipRow(fr.map { "$it:00" }, fr.indexOf(Auto.i(this, "nfrom", 21)).coerceAtLeast(0), ORANGE) { Auto.set(this, "nfrom", fr[it]); show(4) })
+            nc.addView(text("Hasta", 12.5f, SUB)); nc.addView(chipRow(to.map { "$it:00" }, to.indexOf(Auto.i(this, "nto", 7)).coerceAtLeast(0), ORANGE) { Auto.set(this, "nto", to[it]); show(4) })
+        }
+        col.addView(nc)
         // color con root
         val cc = card(head("🌈 SATURACIÓN Y CONTRASTE"))
         if (Root.available) {
@@ -698,6 +741,7 @@ class MainActivity : Activity() {
                 h.post {
                     keepOn(false); go.isEnabled = true; go.alpha = 1f; go.text = "▶  REPETIR"; ring.spin(false)
                     if (CpuBench.cancel) return@post
+                    BenchHistory.add(this, "cpu", r.multi, "${r.single}"); Logros.add(this, "cpu", 1)
                     val bestM = maxOf(sp.getInt("cpu_m", 0), r.multi)
                     sp.edit().putInt("cpu_s", maxOf(sp.getInt("cpu_s", 0), r.single)).putInt("cpu_m", bestM).putInt("cpu_last_s", r.single).putInt("cpu_last_m", r.multi).apply()
                     ring.set((r.multi.toFloat() / bestM).coerceIn(0f, 1f), "${r.multi}", "MULTINÚCLEO", GREEN)
@@ -730,6 +774,7 @@ class MainActivity : Activity() {
                 h.post {
                     keepOn(false); go.isEnabled = true; go.alpha = 1f; go.text = "▶  REPETIR"
                     val sc = GpuBench.score(list)
+                    BenchHistory.add(this, "gpu", sc); Logros.add(this, "gpu", 1)
                     sp.edit().putInt("gpu", maxOf(sp.getInt("gpu", 0), sc)).putInt("gpu_last", sc).apply()
                     fpsT.text = "Puntuación: $sc"
                     list.forEachIndexed { i, f -> res.addView(text("${GpuBench.sceneNames[i]}: ${"%.1f".format(f)} FPS", 14f).apply { setPadding(0, px(4f), 0, 0) }) }
@@ -777,6 +822,7 @@ class MainActivity : Activity() {
                     if (scores.size < 3) { st.text = "Detenido."; return@post }
                     val last = scores.takeLast(3).average(); val best = scores.max()
                     val stab = (last / best * 100).toInt()
+                    if (scores.size >= 30) { BenchHistory.add(this, "stress", stab); Logros.add(this, "stress", 1) }
                     st.text = "Terminado."
                     res.text = "Estabilidad: $stab%  ·  ${if (stab >= 90) "No baja casi nada, excelente." else if (stab >= 75) "Baja un poco con el calor, normal." else "Baja bastante con el calor: en juegos largos puede trabarse."}\nTemperatura: ${temps.first().toInt()} °C → ${temps.max().toInt()} °C"
                     res.setTextColor(if (stab >= 90) GREEN else if (stab >= 75) ORANGE else RED)
@@ -824,6 +870,11 @@ class MainActivity : Activity() {
             } else { live.text = "Desconectado"; live.setTextColor(SUB); liveSub.text = "Conecta el cargador para medir su velocidad real en watts. Consumo ahora: $ma mA" }
             h.postDelayed({ chargeTick() }, 1000)
         }
+        val ca = card(head("🔔 AVISO AL CARGAR"), text("Cargar siempre al 100% gasta la batería más rápido. Te aviso para que desconectes.", 13f, SUB))
+        ca.addView(switchRow("Avisarme al llegar a…", Auto.b(this, "charge"), GREEN) { Auto.set(this, "charge", it) })
+        val chg = listOf(80, 85, 90, 100)
+        ca.addView(chipRow(chg.map { "$it%" }, chg.indexOf(Auto.i(this, "chargemax", 80)).coerceAtLeast(0), GREEN) { Auto.set(this, "chargemax", chg[it]); show(4) })
+        col.addView(ca)
         // prueba de duración
         val chart = Chart(this, BLUE)
         val dst = text("Mide cuánto consume tu cel durante 3 minutos y calcula cuántas horas te duraría la batería. Desconecta el cargador antes.", 13f, SUB)
@@ -850,6 +901,7 @@ class MainActivity : Activity() {
                     val avg = samples.average().toFloat(); val cap = if (est > 0) est else if (design > 0) design else 5000
                     val full = cap / avg; val now = full * BatteryTest.pct(this) / 100f
                     dst.text = "Terminado. Consumo promedio: ${avg.toInt()} mA"
+                    BenchHistory.add(this, if (heavy) "bat" else "bat", (full * 10).toInt(), if (heavy) "pesado" else "ligero"); Logros.add(this, "battery", 1)
                     dres.text = "Con batería llena: ~${"%.1f".format(full)} h de ${if (heavy) "juego pesado" else "uso ligero"}\nCon tu ${BatteryTest.pct(this)}% actual: ~${"%.1f".format(now)} h" +
                         (if (p0 != BatteryTest.pct(this)) "\nBajó ${p0 - BatteryTest.pct(this)}% en 3 minutos" else "")
                 }
@@ -861,6 +913,457 @@ class MainActivity : Activity() {
             text("Toca el mismo botón otra vez para detener.", 11.5f, SUB).apply { setPadding(0, px(4f), 0, 0) }))
         content.addView(scroll(col))
         chargeTick()
+    }
+
+
+    // ================================================================ utilidades nuevas
+    private fun chipRow(opts: List<String>, selected: Int, color: Int = BLUE, pick: (Int) -> Unit): HorizontalScrollView {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, px(2f)) }
+        opts.forEachIndexed { i, s -> r.addView(button(s, if (i == selected) color else CARD2, if (i == selected) Color.BLACK else Color.WHITE, true) { pick(i) }, lp(-2, -2).apply { marginEnd = px(6f) }) }
+        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(r) }
+    }
+    private fun switchRow(label: String, on: Boolean, color: Int = BLUE, change: (Boolean) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, px(6f))
+        addView(text(label, 14.5f), lp(0, -2, 1f))
+        addView(android.widget.Switch(this@MainActivity).apply { isChecked = on; thumbTintList = android.content.res.ColorStateList.valueOf(color); setOnCheckedChangeListener { _, v -> change(v) } })
+    }
+    private fun small(s: String, c: Int = SUB) = text(s, 12f, c).apply { setPadding(0, px(6f), 0, 0) }
+
+    // ================================================================ vibración
+    private var hapticWanted = false
+    private fun startHaptic() {
+        if (Build.VERSION.SDK_INT < 29) { toast("La vibración por sonido necesita Android 10 o más nuevo"); return }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            hapticWanted = true; requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 9); return }
+        toast("Toca \"Iniciar ahora\": solo se usa el SONIDO del juego para saber cuándo vibrar")
+        HapticService.ask(this, 77)
+    }
+    @Deprecated("") override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
+        if (req == 77) {
+            if (res == RESULT_OK && data != null) { HapticService.start(this, res, data); Logros.add(this, "haptic", 1); toast("📳 Vibración activada: abre tu juego") }
+            else toast("Sin ese permiso no puedo saber cuándo vibrar")
+            h.postDelayed({ if (tab == 1) show(1) }, 600)
+        }
+    }
+    override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(req, perms, res)
+        val ok = res.isNotEmpty() && res.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        when (req) {
+            9 -> if (ok && hapticWanted) { hapticWanted = false; HapticService.ask(this, 77) } else if (!ok) toast("Necesito el permiso de audio para la vibración")
+            10 -> if (ok) show(4) else toast("Sin ubicación Android no deja ver las redes Wi-Fi")
+            11 -> if (ok) show(4)
+            12 -> if (ok) show(4)
+        }
+    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (intent.getBooleanExtra("haptic", false)) { show(1); h.postDelayed({ startHaptic() }, 400) } }
+
+    // ================================================================ JUEGOS: extras
+    private fun gameExtras(col: LinearLayout) {
+        // --- vibración
+        val hp = HapticService.prefs(this)
+        val hc = card(head("📳 VIBRACIÓN TIPO CONTROL"), text("Tu cel vibra con los disparos, saltos, golpes y explosiones del juego, como un control. Usa el sonido del juego para saber cuándo vibrar (no graba nada).", 13f, SUB))
+        hc.addView(switchRow(if (HapticService.running) "Activada" else "Desactivada", HapticService.running, PINK) { v -> if (v) startHaptic() else { HapticService.stop(this); h.postDelayed({ show(1) }, 300) } })
+        val meter = View(this).apply { background = grad(BLUE, PINK, 6f) }
+        val meterBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(0x22FFFFFF, 6f) }
+        meterBox.addView(meter, lp(0, px(8f), 0.01f)); val rest = View(this); meterBox.addView(rest, lp(0, px(8f), 1f))
+        val hitsT = small("")
+        if (HapticService.running) { hc.addView(meterBox.apply { layoutParams = lp().apply { topMargin = px(4f) } }); hc.addView(hitsT)
+            fun tickM() { if (tab != 1 || !meterBox.isAttachedToWindow) return; (meter.layoutParams as LinearLayout.LayoutParams).weight = HapticService.level + 0.01f
+                (rest.layoutParams as LinearLayout.LayoutParams).weight = 1.01f - HapticService.level; meterBox.requestLayout(); hitsT.text = "Sonido del juego en vivo · vibraciones: ${HapticService.hits}"; h.postDelayed({ tickM() }, 80) }
+            tickM() }
+        hc.addView(text("Fuerza de la vibración", 13.5f).apply { setPadding(0, px(8f), 0, 0) })
+        hc.addView(seek(100, HapticService.intensity(this), PINK) { hp.edit().putInt("int", it).apply() })
+        hc.addView(text("Sensibilidad (más = vibra con sonidos más suaves)", 13.5f))
+        hc.addView(seek(100, HapticService.sensitivity(this), BLUE) { hp.edit().putInt("sens", it).apply() })
+        hc.addView(text("Vibrar con…", 13.5f).apply { setPadding(0, px(6f), 0, 0) })
+        hc.addView(chipRow(listOf("💥 Todo", "💣 Explosiones y saltos", "🔫 Disparos"), HapticService.mode(this), PINK) { hp.edit().putInt("mode", it).apply(); show(1) })
+        hc.addView(switchRow("Solo dentro de juegos", HapticService.onlyGames(this)) { hp.edit().putBoolean("games", it).apply() })
+        hc.addView(button("Probar vibración", CARD2, Color.WHITE, true) { val v = HapticService.vibrator(this); thread { listOf(40L to 1f, 25L to 0.6f, 25L to 0.6f, 90L to 1f).forEach { (ms, s) -> HapticService.pulse(v, ms, s * HapticService.intensity(this) / 100f); Thread.sleep(ms + 140) } } }
+            .apply { layoutParams = lp(-2, -2).apply { topMargin = px(6f) } })
+        hc.addView(small("Algunos juegos no dejan que otras apps escuchen su sonido; en esos no vibrará. Si vibra con la música, activa \"Solo dentro de juegos\"."))
+        col.addView(hc)
+        // --- control físico
+        val pads = Pad.controllers()
+        val pc = card(head("🕹️ CONTROL FÍSICO (tipo Octopus)"), text("Conecta un control por Bluetooth o cable y úsalo en juegos que solo tienen botones en pantalla: cada botón del control \"toca\" el botón del juego.", 13f, SUB))
+        pc.addView(text(if (pads.isEmpty()) "🔌 No hay control conectado" else "✅ Conectado: ${pads.joinToString(", ")}", 14.5f, if (pads.isEmpty()) ORANGE else GREEN, true).apply { setPadding(0, px(8f), 0, 0) })
+        if (StopService.instance == null) pc.addView(button("Activar accesibilidad de Procesos", ORANGE, Color.BLACK, true) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); toast("Busca Procesos y actívalo") }.apply { layoutParams = lp().apply { topMargin = px(6f) } })
+        pc.addView(switchRow("Usar mi control en los juegos", Pad.enabled(this), GREEN) { Pad.setEnabled(this, it); GameService.sync(this) })
+        pc.addView(switchRow("Joysticks analógicos", Pad.analog(this)) { Pad.setAnalog(this, it) })
+        pc.addView(text("Velocidad de la cámara (joystick derecho)", 13.5f))
+        pc.addView(seek(100, Pad.lookSpeed(this), BLUE) { getSharedPreferences("pad", MODE_PRIVATE).edit().putInt("look", it).apply() })
+        val mapped = Pad.mappedGames(this)
+        pc.addView(small(if (mapped.isEmpty()) "Todavía no tienes juegos mapeados." else "Juegos mapeados: ${mapped.joinToString(", ") { label(it) }}", if (mapped.isEmpty()) SUB else Color.WHITE))
+        pc.addView(text("Cómo se usa:\n1. Abre tu juego (con la Game Bar activada).\n2. Toca la burbuja 🎮 → 🕹️ Control.\n3. \"+ Botón\" y presiona el botón de tu control; arrastra el círculo encima del botón del juego.\n4. \"+ Mover\" va sobre el joystick del juego y \"+ Cámara\" donde se gira la vista.\n5. Guardar ✔. Se acuerda para cada juego.", 12.5f).apply { setPadding(0, px(8f), 0, 0); setLineSpacing(0f, 1.15f) })
+        pc.addView(button("🎮 Probar mi control", BLUE, Color.BLACK, true) { sub = 12; show(4) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } })
+        pc.addView(small("Si \"Joysticks analógicos\" hace que el juego se pause o no responda, apágalo: los botones y la cruceta seguirán funcionando."))
+        col.addView(pc)
+        // --- mira
+        val ap = Auto.p(this)
+        val prev = CrossView(this).apply { load(this@MainActivity) }
+        val crc = card(head("🎯 MIRA PARA DISPAROS"), text("Un punto de mira fijo en el centro de la pantalla mientras juegas. También la prendes y apagas desde la burbuja.", 13f, SUB))
+        crc.addView(switchRow("Mostrar mira en juegos", Auto.b(this, "cross"), PINK) { Auto.set(this, "cross", it) })
+        crc.addView(FrameLayout(this).apply { background = round(0xFF2A3A2A.toInt(), 16f); addView(prev, FrameLayout.LayoutParams(-1, -1)) }, lp(-1, px(110f)).apply { setMargins(0, px(6f), 0, px(4f)) })
+        crc.addView(chipRow(CrossView.styles, ap.getInt("cs", 3)) { ap.edit().putInt("cs", it).apply(); prev.load(this); show(1) })
+        crc.addView(chipRow(CrossView.names, ap.getInt("cc", 0), PINK) { ap.edit().putInt("cc", it).apply(); prev.load(this); show(1) })
+        crc.addView(text("Tamaño", 13.5f)); crc.addView(seek(100, ap.getInt("csz", 50), PINK) { ap.edit().putInt("csz", it).apply(); prev.load(this) })
+        crc.addView(text("Mover a los lados / arriba-abajo (si el centro del juego no es el de la pantalla)", 12.5f, SUB))
+        crc.addView(seek(200, ap.getInt("cx", 0) + 100, BLUE) { ap.edit().putInt("cx", it - 100).apply(); prev.load(this) })
+        crc.addView(seek(200, ap.getInt("cy", 0) + 100, BLUE) { ap.edit().putInt("cy", it - 100).apply(); prev.load(this) })
+        col.addView(crc)
+        // --- descanso, calor, perfiles
+        val brkOpts = listOf(0, 30, 60, 90, 120)
+        val dc = card(head("⏰ DESCANSO, CALOR Y PERFILES"))
+        dc.addView(text("Avisarme después de jugar…", 13.5f))
+        dc.addView(chipRow(listOf("Nunca", "30 min", "1 h", "1 h 30", "2 h"), brkOpts.indexOf(Auto.i(this, "break", 60)).coerceAtLeast(0)) { Auto.set(this, "break", brkOpts[it]); show(1) })
+        dc.addView(switchRow("Alerta si el cel se calienta", Auto.b(this, "heat", true), ORANGE) { Auto.set(this, "heat", it) })
+        val heatOpts = listOf(40, 42, 43, 45)
+        dc.addView(chipRow(heatOpts.map { "$it °C" }, heatOpts.indexOf(Auto.i(this, "heatmax", 43)).coerceAtLeast(0), ORANGE) { Auto.set(this, "heatmax", heatOpts[it]); show(1) })
+        dc.addView(small("💾 Perfil por juego: dentro del juego, acomoda brillo, volumen y amplificador como te guste y toca la burbuja → \"Guardar perfil\". Cada vez que abras ese juego se pone igual, y al salir regresa como estaba."))
+        dc.addView(small("Las alertas de calor y descanso necesitan que la Game Bar esté activada.", ORANGE))
+        col.addView(dc)
+    }
+
+    // ================================================================ PROBAR CONTROL
+    private var padTest: PadTestView? = null
+    private fun padTestTab() {
+        val col = column(); backToMore(col)
+        val pads = Pad.controllers()
+        val v = PadTestView(this); padTest = v
+        col.addView(card(head("🎮 PROBAR MI CONTROL"), text(if (pads.isEmpty()) "No veo ningún control. Conéctalo por Bluetooth (modo Android/X-input) o con cable OTG y vuelve a entrar." else "Conectado: ${pads.joinToString(", ")}", 13.5f, if (pads.isEmpty()) ORANGE else GREEN),
+            v.apply { layoutParams = lp(-1, px(230f)).apply { topMargin = px(8f) } }, small("Presiona botones y mueve los joysticks: se iluminan aquí. Si algo no se ilumina, tu control no lo envía y no se podrá mapear.")))
+        content.addView(scroll(col))
+    }
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        if (tab == 4 && sub == 12 && Pad.isPad(e) && e.keyCode != android.view.KeyEvent.KEYCODE_BACK) { padTest?.key(e); return true }
+        if (tab == 4 && sub == 18 && (e.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || e.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (e.action == android.view.KeyEvent.ACTION_DOWN) { keysSeen.add(e.keyCode); keysT?.text = keysText() }; return true }
+        return super.dispatchKeyEvent(e)
+    }
+    override fun dispatchGenericMotionEvent(e: android.view.MotionEvent): Boolean {
+        if (tab == 4 && sub == 12 && (e.source and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK) { padTest?.motion(e); return true }
+        return super.dispatchGenericMotionEvent(e)
+    }
+
+    // ================================================================ LIMPIADOR
+    private fun cleanerTab() {
+        val col = column(); backToMore(col)
+        val cc = card(head("🗑️ LIMPIADOR DE ARCHIVOS BASURA"), text("Busca APKs que ya no necesitas, miniaturas, temporales, carpetas vacías, descargas viejas y fotos duplicadas.", 13f, SUB))
+        col.addView(cc)
+        if (!Junk.hasAccess(this)) {
+            cc.addView(button("Dar permiso de archivos", ORANGE, Color.BLACK, true) {
+                if (Build.VERSION.SDK_INT >= 30) runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }.onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                else requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 11)
+            }.apply { layoutParams = lp().apply { topMargin = px(8f) } })
+            cc.addView(small("Android pide \"Acceso a todos los archivos\" para poder encontrar y borrar basura. Nada se borra sin que tú lo confirmes."))
+            content.addView(scroll(col)); return
+        }
+        val st = text("", 13.5f, BLUE)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var go: TextView
+        go = button("🔍 ANALIZAR", GREEN) {
+            go.isEnabled = false; go.alpha = 0.5f; list.removeAllViews(); st.text = "Analizando…"
+            thread {
+                val cats = Junk.scan(this) { d -> h.post { st.text = "Analizando… $d" } }
+                h.post {
+                    if (tab != 4 || sub != 13) return@post
+                    go.isEnabled = true; go.alpha = 1f; go.text = "🔍 ANALIZAR DE NUEVO"
+                    if (cats.isEmpty()) { st.text = "✨ ¡Tu cel está limpio! No encontré basura."; return@post }
+                    st.text = "Encontré ${StorageInfo.gb(cats.sumOf { it.size })} que puedes borrar"
+                    val checks = HashMap<Junk.Cat, CheckBox>()
+                    cats.forEach { c ->
+                        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, px(6f)) }
+                        val cb = CheckBox(this).apply { isChecked = !c.name.startsWith("Fotos") && !c.name.startsWith("Descargas"); buttonTintList = android.content.res.ColorStateList.valueOf(BLUE) }
+                        checks[c] = cb; r.addView(cb)
+                        r.addView(text(c.icon, 22f), lp(px(36f), -2))
+                        r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+                            addView(text(c.name, 14.5f, Color.WHITE, true)); addView(text("${c.files.size} · ${c.desc}", 11.5f, SUB)) }, lp(0, -2, 1f))
+                        r.addView(text(StorageInfo.gb(c.size), 14f, PINK, true))
+                        r.setOnClickListener { AlertDialog.Builder(this).setTitle(c.name).setMessage(c.files.take(40).joinToString("\n") { it.absolutePath.removePrefix("/storage/emulated/0/") } + if (c.files.size > 40) "\n… y ${c.files.size - 40} más" else "").setPositiveButton("OK", null).show() }
+                        list.addView(r)
+                    }
+                    list.addView(small("Toca una categoría para ver qué archivos son. Fotos duplicadas y descargas pesadas vienen sin marcar: revísalas antes."))
+                    list.addView(button("🗑️ BORRAR LO MARCADO", RED, Color.WHITE) {
+                        val sel = cats.filter { checks[it]?.isChecked == true }
+                        if (sel.isEmpty()) return@button
+                        AlertDialog.Builder(this).setTitle("¿Borrar ${StorageInfo.gb(sel.sumOf { it.size })}?").setMessage("Se borrarán ${sel.sumOf { it.files.size }} archivos. No se pueden recuperar.")
+                            .setPositiveButton("Borrar") { _, _ -> thread { val fr = Junk.delete(sel); Logros.add(this, "junk", fr / 1_000_000); h.post { toast("✔ Liberaste ${StorageInfo.gb(fr)}"); show(4) } } }
+                            .setNegativeButton("Cancelar", null).show()
+                    }.apply { layoutParams = lp().apply { topMargin = px(10f) } })
+                }
+            }
+        }
+        cc.addView(st.apply { setPadding(0, px(8f), 0, 0) }); cc.addView(list); cc.addView(go.apply { layoutParams = lp().apply { topMargin = px(10f) } })
+        cc.addView(small("La caché de otras apps solo la puede borrar el sistema: Ajustes → Almacenamiento → Limpiar."))
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ WI-FI
+    private var band5 = false
+    private fun wifiTab() {
+        val col = column(); backToMore(col)
+        val wc = card(head("📡 ANALIZADOR DE WI-FI"), text("Ve las redes a tu alrededor, en qué canal están y cuál canal le conviene a tu módem para que tu Wi-Fi vaya más rápido.", 13f, SUB))
+        col.addView(wc)
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            wc.addView(button("Dar permiso de ubicación", ORANGE, Color.BLACK, true) { requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), 10) }.apply { layoutParams = lp().apply { topMargin = px(8f) } })
+            wc.addView(small("Android pide ubicación para ver redes Wi-Fi. No se guarda ni se envía a ningún lado.")); content.addView(scroll(col)); return
+        }
+        val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
+        if (Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled) wc.addView(button("Prende la ubicación (GPS) para escanear", ORANGE, Color.BLACK, true) { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.apply { layoutParams = lp().apply { topMargin = px(8f) } })
+        val (gen, band, link) = runCatching { SysInfo.wifiGen(this) }.getOrDefault(Triple("", "", 0))
+        if (gen.isNotEmpty()) wc.addView(text("Tu conexión: $gen · $band · $link Mbps", 14f, GREEN, true).apply { setPadding(0, px(8f), 0, 0) })
+        val chart = WifiChart(this).apply { band5 = this@MainActivity.band5 }
+        wc.addView(chipRow(listOf("2.4 GHz", "5 GHz"), if (band5) 1 else 0) { band5 = it == 1; show(4) })
+        wc.addView(chart, lp(-1, px(190f)).apply { topMargin = px(6f) })
+        val rec = text("Escaneando…", 14f, BLUE, true).apply { setPadding(0, px(8f), 0, 0) }
+        wc.addView(rec)
+        val list = card(head("Redes cercanas"))
+        col.addView(list)
+        content.addView(scroll(col))
+        thread {
+            val nets = runCatching { WifiScan.scan(this) }.getOrDefault(emptyList())
+            Thread.sleep(1500)
+            val nets2 = runCatching { WifiScan.scan(this) }.getOrDefault(nets).ifEmpty { nets }
+            h.post {
+                if (tab != 4 || sub != 14) return@post
+                chart.nets = nets2; chart.invalidate()
+                val mine = nets2.firstOrNull { it.mine }
+                val b24 = WifiScan.best24(nets2); val b5 = WifiScan.best5(nets2)
+                rec.text = (if (mine != null) "Tu red está en el canal ${mine.ch} (${if (mine.freq < 3000) "2.4" else "5"} GHz).\n" else "") +
+                    "Mejores canales ahora → 2.4 GHz: $b24 · 5 GHz: $b5" + (if (mine != null && mine.freq < 3000 && mine.ch != b24) "\n💡 Cambia tu módem al canal $b24 (desde 192.168.1.1 o la app de tu compañía)." else "") +
+                    (if (mine != null && mine.freq < 3000 && nets2.any { it.ssid == mine.ssid && it.freq > 5000 }) "\n💡 Tu módem también tiene 5 GHz: conéctate a esa, es mucho más rápida." else "")
+                if (nets2.isEmpty()) list.addView(text("No se encontraron redes (¿ubicación apagada?).", 13f, SUB))
+                nets2.take(30).forEach { n ->
+                    val bars = when { n.dbm > -55 -> "▂▄▆█"; n.dbm > -67 -> "▂▄▆_"; n.dbm > -78 -> "▂▄__"; else -> "▂___" }
+                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(5f), 0, px(5f)) }
+                    r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+                        addView(text((if (n.mine) "⭐ " else "") + n.ssid, 14f, if (n.mine) GREEN else Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                        addView(text("Canal ${n.ch} · ${if (n.freq < 3000) "2.4" else if (n.freq < 5900) "5" else "6"} GHz · ${n.width} MHz ${n.std}", 11.5f, SUB)) }, lp(0, -2, 1f))
+                    r.addView(text("$bars\n${n.dbm} dBm", 12f, if (n.dbm > -67) GREEN else if (n.dbm > -78) ORANGE else RED, true).apply { gravity = Gravity.END })
+                    list.addView(r)
+                }
+            }
+        }
+    }
+
+    // ================================================================ DATOS MÓVILES
+    private fun dataTab() {
+        val col = column(); backToMore(col)
+        val dc = card(head("📶 USO DE DATOS"))
+        col.addView(dc)
+        if (!Sys.hasUsage(this)) { dc.addView(text("Activa \"Acceso al uso\" en Ajustes para ver tus datos.", 13.5f, ORANGE)); content.addView(scroll(col)); return }
+        val tot = text("Calculando…", 14f); dc.addView(tot)
+        val ac = card(head("Alerta de límite"))
+        ac.addView(switchRow("Avisarme si paso mi límite del mes", Auto.b(this, "datalimit"), PINK) { Auto.set(this, "datalimit", it) })
+        val gbs = listOf(1, 2, 3, 5, 10, 20, 50)
+        ac.addView(chipRow(gbs.map { "$it GB" }, gbs.indexOf(Auto.i(this, "datagb", 5)).coerceAtLeast(0), PINK) { Auto.set(this, "datagb", gbs[it]); show(4) })
+        col.addView(ac)
+        val list = card(head("Apps que más datos móviles usan (este mes)"))
+        col.addView(list)
+        content.addView(scroll(col))
+        thread {
+            val mDay = DataUse.total(this, DataUse.MOBILE, DataUse.dayStart()); val mMonth = DataUse.total(this, DataUse.MOBILE, DataUse.monthStart())
+            val wMonth = DataUse.total(this, DataUse.WIFI, DataUse.monthStart())
+            val per = DataUse.perUid(this, DataUse.MOBILE, DataUse.monthStart()).toList().sortedByDescending { it.second }.filter { it.second > 100_000 }
+            val names = per.take(25).map { DataUse.names(this, it.first) }
+            h.post {
+                if (tab != 4 || sub != 15) return@post
+                val lim = Auto.i(this, "datagb", 5) * 1_000_000_000L
+                tot.text = "📱 Móviles hoy: ${StorageInfo.gb(mDay)}\n📱 Móviles este mes: ${StorageInfo.gb(mMonth)}" + (if (Auto.b(this, "datalimit")) "  (${mMonth * 100 / lim}% de tu límite)" else "") + "\n📡 Wi-Fi este mes: ${StorageInfo.gb(wMonth)}"
+                tot.setLineSpacing(0f, 1.3f)
+                if (per.isEmpty()) list.addView(text("Sin datos móviles este mes (o tu cel no los reporta).", 13f, SUB))
+                val mx = per.firstOrNull()?.second ?: 1L
+                per.take(25).forEachIndexed { i, (_, bytes) ->
+                    val (nm, pk) = names[i]
+                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(5f), 0, px(5f)) }
+                    r.addView(ImageView(this).apply { setImageDrawable(if (pk != null) icon(pk) else packageManager.defaultActivityIcon) }, LinearLayout.LayoutParams(px(32f), px(32f)))
+                    val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10f), 0, px(8f), 0) }
+                    mid.addView(text(nm, 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    val track = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(0x22FFFFFF, 4f) }
+                    track.addView(View(this).apply { background = grad(BLUE, PINK, 4f) }, lp(0, px(5f), bytes.toFloat())); track.addView(View(this), lp(0, px(5f), (mx - bytes).toFloat().coerceAtLeast(0.001f)))
+                    mid.addView(track, lp(-1, px(5f)).apply { topMargin = px(4f) })
+                    r.addView(mid, lp(0, -2, 1f)); r.addView(text(StorageInfo.gb(bytes), 13f, BLUE, true))
+                    if (pk != null) r.setOnClickListener { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pk"))) }
+                    list.addView(r)
+                }
+            }
+        }
+    }
+
+    // ================================================================ AUTOMÁTICO
+    private fun extremeSaver() {
+        thread {
+            val r = Boost.apply(this, null)
+            h.post {
+                if (Boost.canBrightness(this)) runCatching { Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0); Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 35) }
+                if (Tune.canWriteSecure(this)) runCatching { Tune.setAnim(this, 0f) }
+                if (HapticService.running) HapticService.stop(this)
+                AudioBoost.setGain(this, 0)
+                toast("🔋 Ahorro extremo: ${r.apps} apps cerradas, brillo bajo. Activa también el Ahorro de energía.")
+                runCatching { startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+            }
+        }
+    }
+    private fun autoTab() {
+        val col = column(); backToMore(col)
+        val oc = card(head("🤖 OPTIMIZACIÓN AUTOMÁTICA"))
+        oc.addView(switchRow("Al apagar la pantalla, cerrar apps de fondo", Auto.b(this, "screenoff"), GREEN) { Auto.set(this, "screenoff", it) })
+        oc.addView(switchRow("Optimizar cada noche (3:00 am)", Auto.b(this, "nightly"), GREEN) { Auto.set(this, "nightly", it); Auto.scheduleNightly(this) })
+        val last = Auto.p(this).getLong("lastAuto", 0)
+        if (last > 0) oc.addView(small("Última optimización automática: hace ${dur(System.currentTimeMillis() - last)} · liberó ${Auto.p(this).getLong("lastAutoMb", 0)} MB"))
+        col.addView(oc)
+        val sc = card(head("🔋 AHORRO EXTREMO"), text("Con un toque: cierra apps de fondo, baja el brillo, apaga animaciones, vibración y amplificador, y te lleva a activar el ahorro de energía.", 13f, SUB),
+            button("🔋 ACTIVAR AHORRO EXTREMO", ORANGE, Color.BLACK) { extremeSaver() }.apply { layoutParams = lp().apply { topMargin = px(10f) } })
+        col.addView(sc)
+        val wc = card(head("🧩 WIDGET"), text("Pon Procesos en tu pantalla de inicio: RAM, batería, temperatura y botón de OPTIMIZAR.", 13f, SUB))
+        wc.addView(button("➕ Agregar widget", BLUE, Color.BLACK, true) {
+            val am = android.appwidget.AppWidgetManager.getInstance(this)
+            if (Build.VERSION.SDK_INT >= 26 && am.isRequestPinAppWidgetSupported) am.requestPinAppWidget(android.content.ComponentName(this, ProcWidget::class.java), null, null)
+            else toast("Mantén presionada la pantalla de inicio → Widgets → Procesos")
+        }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } })
+        wc.addView(small("Si no aparece el aviso: mantén presionada la pantalla de inicio → Widgets → Procesos."))
+        col.addView(wc)
+        col.addView(card(head("🔔 ALERTAS"), text("La alerta de carga está en Prueba de batería, el modo noche en Pantalla, y la de datos en Uso de datos. Las de calor y descanso están en Juegos.", 13f, SUB)))
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ HISTORIAL DE PRUEBAS
+    private fun benchHistTab() {
+        val col = column(); backToMore(col)
+        val all = BenchHistory.list(this)
+        val names = mapOf("cpu" to "🧠 CPU (todos los núcleos)", "gpu" to "🎮 GPU", "stress" to "🔥 Estabilidad en estrés (%)", "bat" to "🔋 Duración estimada (h ×10)")
+        if (all.isEmpty()) col.addView(card(head("📈 HISTORIAL DE PRUEBAS"), text("Todavía no hay resultados. Haz las pruebas de CPU, GPU, estrés o batería y aquí verás cómo cambian con el tiempo (por ejemplo, antes y después del Boost).", 13.5f, SUB)))
+        val df = SimpleDateFormat("d MMM HH:mm", Locale("es"))
+        names.forEach { (k, nm) ->
+            val l = all.filter { it.type == k }; if (l.isEmpty()) return@forEach
+            val mx = l.maxOf { it.value }.toFloat().coerceAtLeast(1f)
+            val ch = Chart(this, if (k == "gpu") PINK else if (k == "bat") GREEN else BLUE).apply { set(l.takeLast(30).map { it.value / (mx * 1.1f) }, "mejor: ${l.maxOf { it.value }}") }
+            val c = card(head(nm), ch.apply { layoutParams = lp(-1, px(110f)).apply { setMargins(0, px(6f), 0, px(6f)) } })
+            l.takeLast(6).reversed().forEach { e -> c.addView(text("${df.format(Date(e.date))}   →   ${e.value}${if (e.extra.isNotEmpty()) "  (1 núcleo: ${e.extra})" else ""}", 13f)) }
+            col.addView(c)
+        }
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ HARDWARE
+    private val keysSeen = HashSet<Int>()
+    private var keysT: TextView? = null
+    private fun keysText() = "Subir volumen: ${if (android.view.KeyEvent.KEYCODE_VOLUME_UP in keysSeen) "✅" else "⬜"}    Bajar volumen: ${if (android.view.KeyEvent.KEYCODE_VOLUME_DOWN in keysSeen) "✅" else "⬜"}"
+    private var sensorL: android.hardware.SensorEventListener? = null
+    private var torch = false
+    private fun hardwareTab() {
+        val col = column(); backToMore(col)
+        Logros.add(this, "hw", 1)
+        // bocina
+        fun tone(hz: Double, ms: Int, left: Float, right: Float) = thread {
+            val rate = 44100; val n = rate * ms / 1000; val buf = ShortArray(n * 2)
+            for (i in 0 until n) { val env = minOf(1.0, i / 2000.0, (n - i) / 2000.0); val s = (Math.sin(2 * Math.PI * hz * i / rate) * 12000 * env).toInt()
+                buf[2 * i] = (s * left).toInt().toShort(); buf[2 * i + 1] = (s * right).toInt().toShort() }
+            val at = android.media.AudioTrack.Builder().setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+                .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(rate).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).build())
+                .setBufferSizeInBytes(buf.size * 2).setTransferMode(android.media.AudioTrack.MODE_STATIC).build()
+            at.write(buf, 0, buf.size); at.play(); Thread.sleep(ms + 100L); at.release()
+        }
+        val spk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
+        listOf("◀ Izq" to (1f to 0f), "Ambos" to (1f to 1f), "Der ▶" to (0f to 1f)).forEach { (l, lr) -> spk.addView(button(l, CARD2, Color.WHITE, true) { tone(880.0, 700, lr.first, lr.second) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) }) }
+        val sw = button("🎵 Barrido de graves a agudos", BLUE, Color.BLACK, true) { thread { listOf(60.0, 120.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 12000.0).forEach { tone(it, 350, 1f, 1f).join() } } }
+        col.addView(card(head("🔊 BOCINAS"), text("Escucha si suenan las dos bocinas y si hay ruido o distorsión. En audífonos, revisa izquierda y derecha.", 13f, SUB), spk, sw.apply { layoutParams = lp().apply { topMargin = px(8f) } }))
+        // micrófono
+        val micBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(GREEN) }
+        val micT = text("Toca y habla o sopla al micrófono", 13f, SUB)
+        val micB = button("🎤 Probar micrófono (5 s)", GREEN) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 12); return@button }
+            thread {
+                @Suppress("MissingPermission") val rec = runCatching { android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, 44100, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, 8192) }.getOrNull()
+                if (rec == null || rec.state != android.media.AudioRecord.STATE_INITIALIZED) { h.post { micT.text = "No se pudo abrir el micrófono" }; return@thread }
+                val b = ShortArray(2048); var peak = 0; rec.startRecording(); val end = System.currentTimeMillis() + 5000
+                while (System.currentTimeMillis() < end) { val n = rec.read(b, 0, b.size); var m = 0; for (i in 0 until n) m = maxOf(m, kotlin.math.abs(b[i].toInt())); peak = maxOf(peak, m)
+                    val db = if (m > 0) (20 * Math.log10(m / 32768.0) + 90).toInt() else 0; h.post { micBar.progress = (m * 100 / 32768); micT.text = "Nivel: ~$db dB" } }
+                rec.stop(); rec.release()
+                h.post { micT.text = if (peak > 3000) "✅ El micrófono funciona bien" else if (peak > 300) "⚠️ Se escucha muy bajito: revisa que no esté tapado" else "❌ No captó sonido"; micBar.progress = 0 }
+            }
+        }
+        col.addView(card(head("🎤 MICRÓFONO"), micT, micBar.apply { layoutParams = lp().apply { setMargins(0, px(6f), 0, px(6f)) } }, micB))
+        // vibración
+        val vb = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
+        val v = HapticService.vibrator(this)
+        listOf("Corta" to { HapticService.pulse(v, 40, 1f) }, "Larga" to { HapticService.pulse(v, 700, 1f) },
+            "Latido" to { thread { repeat(3) { HapticService.pulse(v, 60, 1f); Thread.sleep(160); HapticService.pulse(v, 60, 0.6f); Thread.sleep(600) } } },
+            "Suave→Fuerte" to { thread { for (i in 1..8) { HapticService.pulse(v, 90, i / 8f); Thread.sleep(160) } } })
+            .forEach { (l, run) -> vb.addView(button(l, CARD2, Color.WHITE, true) { run() }, lp(0, -2, 1f).apply { setMargins(px(2f), 0, px(2f), 0) }) }
+        col.addView(card(head("📳 VIBRACIÓN"), text(if (v.hasAmplitudeControl()) "Tu motor de vibración permite controlar la fuerza ✅" else "Tu motor solo vibra a una fuerza", 13f, SUB), vb))
+        // linterna
+        col.addView(card(head("🔦 LINTERNA Y BOTONES"), button(if (torch) "Apagar linterna" else "Prender linterna", if (torch) ORANGE else CARD2, if (torch) Color.BLACK else Color.WHITE, true) {
+            val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            runCatching { val id = cm.cameraIdList.first { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }; torch = !torch; cm.setTorchMode(id, torch) }.onFailure { toast("No se encontró linterna") }
+            show(4) }.apply { layoutParams = lp(-2, -2) },
+            text("Presiona los botones de volumen:", 13f, SUB).apply { setPadding(0, px(10f), 0, 0) }, text(keysText(), 14f, Color.WHITE, true).also { keysT = it }))
+        // sensores
+        val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+        val types = listOf(android.hardware.Sensor.TYPE_ACCELEROMETER to "Acelerómetro", android.hardware.Sensor.TYPE_GYROSCOPE to "Giroscopio", android.hardware.Sensor.TYPE_MAGNETIC_FIELD to "Brújula (magnético)",
+            android.hardware.Sensor.TYPE_LIGHT to "Luz", android.hardware.Sensor.TYPE_PROXIMITY to "Proximidad", android.hardware.Sensor.TYPE_PRESSURE to "Barómetro", android.hardware.Sensor.TYPE_STEP_COUNTER to "Pasos")
+        val sc = card(head("🧭 SENSORES EN VIVO"), small("Mueve el cel, tapa la parte de arriba o apunta a una luz para ver que cambien."))
+        val rows = HashMap<Int, TextView>()
+        types.forEach { (t, nm) -> val s = sm.getDefaultSensor(t); val tv = text("$nm: ${if (s == null) "❌ no tiene" else "…"}", 13.5f, if (s == null) SUB else Color.WHITE); rows[t] = tv; sc.addView(tv.apply { setPadding(0, px(4f), 0, 0) }) }
+        col.addView(sc)
+        sensorL?.let { sm.unregisterListener(it) }
+        val l = object : android.hardware.SensorEventListener {
+            var at = 0L
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val now = System.currentTimeMillis(); if (now - at < 120) return; at = now
+                if (tab != 4 || sub != 18) { sm.unregisterListener(this); return }
+                val nm = types.firstOrNull { it.first == e.sensor.type }?.second ?: return
+                val vtxt = when (e.sensor.type) { android.hardware.Sensor.TYPE_LIGHT -> "${e.values[0].toInt()} lux"; android.hardware.Sensor.TYPE_PROXIMITY -> if (e.values[0] < e.sensor.maximumRange) "cerca ✋" else "lejos"
+                    android.hardware.Sensor.TYPE_PRESSURE -> "${e.values[0].toInt()} hPa"; android.hardware.Sensor.TYPE_STEP_COUNTER -> "${e.values[0].toInt()} pasos"
+                    else -> e.values.take(3).joinToString("  ") { "%.1f".format(it) } }
+                rows[e.sensor.type]?.text = "$nm: $vtxt"
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        }
+        sensorL = l
+        types.forEach { (t, _) -> sm.getDefaultSensor(t)?.let { sm.registerListener(l, it, android.hardware.SensorManager.SENSOR_DELAY_UI) } }
+        col.addView(card(head("👆 PANTALLA TÁCTIL"), small("La prueba táctil y de píxeles está en Más → Pantalla → Prueba de pantalla.")))
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ LOGROS
+    private fun logrosTab() {
+        val col = column(); backToMore(col)
+        val got = Logros.all.count { Logros.unlocked(this, it) }
+        col.addView(card(head("🏆 LOGROS  $got / ${Logros.all.size}"), text("RAM liberada en total: ${Logros.get(this, "mb")} MB · Optimizaciones: ${Logros.get(this, "opt")} · Boosts: ${Logros.get(this, "boost")}" +
+            "\nTiempo jugado: ${dur(getSharedPreferences("procesos", MODE_PRIVATE).getLong("played", 0))}", 13f, SUB)))
+        Logros.all.chunked(2).forEach { pair ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10f), 0, px(10f), 0) }
+            pair.forEach { lg ->
+                val ok = Logros.unlocked(this, lg); val prog = (Logros.get(this, lg.key).toFloat() / lg.goal).coerceAtMost(1f)
+                r.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = round(if (ok) 0x3322D3FF else CARD, 20f, if (ok) 0xAAFFD23D.toInt() else EDGE); setPadding(px(8f), px(12f), px(8f), px(12f))
+                    addView(text(if (ok) lg.icon else "🔒", 30f).apply { gravity = Gravity.CENTER; alpha = if (ok) 1f else 0.6f })
+                    addView(text(lg.name, 13.5f, if (ok) 0xFFFFD23D.toInt() else Color.WHITE, true).apply { gravity = Gravity.CENTER; typeface = title })
+                    addView(text(lg.desc, 11f, SUB).apply { gravity = Gravity.CENTER })
+                    if (!ok) addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = (prog * 100).toInt(); progressTintList = android.content.res.ColorStateList.valueOf(BLUE) }, lp(-1, px(6f)).apply { topMargin = px(6f) })
+                }, lp(0, -2, 1f).apply { setMargins(px(4f), px(4f), px(4f), px(4f)) })
+            }
+            if (pair.size == 1) r.addView(View(this), lp(0, 1, 1f))
+            col.addView(r)
+        }
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ TEMAS
+    private fun themeTab() {
+        val col = column(); backToMore(col)
+        val cur = getSharedPreferences("procesos", MODE_PRIVATE).getInt("tema", 0)
+        col.addView(card(head("🎨 TEMA DE COLORES"), text("Cambia los colores de toda la app.", 13f, SUB)))
+        THEMES.forEachIndexed { i, t ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(CARD, 22f, if (i == cur) t.c2 else EDGE); setPadding(px(16f), px(14f), px(16f), px(14f))
+                setOnClickListener { getSharedPreferences("procesos", MODE_PRIVATE).edit().putInt("tema", i).apply(); recreate() } }
+            listOf(t.c1, t.c2, t.c3).forEach { c -> r.addView(View(this).apply { background = round(c, 14f) }, lp(px(28f), px(28f)).apply { marginEnd = px(6f) }) }
+            r.addView(text(t.name, 16f, Color.WHITE, true).apply { typeface = title; setPadding(px(8f), 0, 0, 0) }, lp(0, -2, 1f))
+            if (i == cur) r.addView(text("✔", 20f, t.c2, true))
+            col.addView(r, lp().apply { setMargins(px(14f), px(5f), px(14f), px(5f)) })
+        }
+        content.addView(scroll(col))
     }
 
     private fun backToMore(col: LinearLayout) = col.addView(button("‹  Más", CARD2, Color.WHITE, true) { sub = 0; show(4) }.apply { layoutParams = lp(-2, -2).apply { setMargins(px(14f), px(2f), 0, px(4f)) } })

@@ -58,6 +58,7 @@ class StopService : AccessibilityService() {
     }
 
     override fun onServiceConnected() { instance = this }
+    override fun onKeyEvent(event: android.view.KeyEvent): Boolean = Pad.active && Pad.isPad(event) && Pad.onKey(event)
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
     override fun onInterrupt() {}
 

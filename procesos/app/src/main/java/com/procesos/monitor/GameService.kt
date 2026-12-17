@@ -43,6 +43,10 @@ import kotlin.math.min
 class GameService : Service() {
     companion object {
         @Volatile var running = false
+        @Volatile var inGame = false
+        @Volatile var gamePkg: String? = null
+        /** Prende o apaga el servicio según lo que el usuario activó. */
+        fun sync(ctx: Context) { if (Auto.needsService(ctx)) { if (!running) runCatching { start(ctx) } } else if (running) stop(ctx) }
         fun start(ctx: Context) {
             val i = Intent(ctx, GameService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
@@ -62,6 +66,21 @@ class GameService : Service() {
     private var games: Set<String> = emptySet()
     private var gamesAt = 0L
     @Volatile private var barOn = true
+    private var padWin: PadInput? = null
+    private var editor: PadEditor? = null
+    private var cross: CrossView? = null
+    private var night: NightView? = null
+    private var profileOld: IntArray? = null
+    private var sessionStart = 0L
+    private var breakShown = 0L
+    private var heatAt = 0L
+    private var chargeAlerted = false
+    private var dataAt = 0L
+    private var widgetAt = 0L
+    private var gameNow: String? = null
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (Auto.b(c, "screenoff")) thread { val mb = Sys.cleanAll(c); Logros.add(c, "mb", mb) } }
+    }
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Float) = (v * dp).toInt()
 
@@ -75,14 +94,15 @@ class GameService : Service() {
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("gamebar", "Game Bar", NotificationManager.IMPORTANCE_MIN))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "gamebar") else @Suppress("DEPRECATION") Notification.Builder(this))
-            .setContentTitle("Game Bar activa").setContentText("La burbuja aparece cuando abres un juego").setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Procesos activo").setContentText("Game Bar, alertas y funciones automáticas").setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(pi).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(7, n)
         AudioBoost.load(this)
+        registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
         h.post(poll)
     }
 
-    override fun onDestroy() { running = false; AudioBoost.release(); h.removeCallbacksAndMessages(null); hideBubble(); super.onDestroy() }
+    override fun onDestroy() { running = false; inGame = false; runCatching { unregisterReceiver(screenOff) }; leaveGame(); showNight(false); AudioBoost.release(); h.removeCallbacksAndMessages(null); hideBubble(); super.onDestroy() }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
     private val poll = object : Runnable {
@@ -92,12 +112,18 @@ class GameService : Service() {
                 if (now - gamesAt > 30000) { games = GameStore(this@GameService).gamePkgs(this@GameService); gamesAt = now }
                 barOn = GameStore(this@GameService).barOn
                 val fg = foreground()
+                val b = Sys.battery(this@GameService)
                 h.post {
                     if (fg != null) current = fg
                     val isGame = current != null && current in games
-                    if (isGame) { lastGame = now; if (bubble == null && barOn && canOverlay(this@GameService)) showBubble() }
-                    else if (bubble != null && now - lastGame > 4000) { hideBubble(); thread { Boost.restore(this@GameService) } }
+                    if (isGame) {
+                        lastGame = now
+                        if (gameNow != current) { if (gameNow != null) leaveGame(); enterGame(current!!) }
+                        if (bubble == null && barOn && canOverlay(this@GameService)) showBubble()
+                    } else if (gameNow != null && now - lastGame > 4000) { leaveGame(); thread { Boost.restore(this@GameService) } }
+                    if (bubble != null && !barOn) hideBubble()
                     updateStats()
+                    extras(now, b)
                 }
             }
             h.postDelayed(this, 2000)
@@ -171,6 +197,11 @@ class GameService : Service() {
             "📸 Captura" to { screenshot() },
             "☀️ Brillo máx" to { brightMax() },
             "⚡ Boost" to { thread { val r = Boost.apply(this, current); h.post { toast("Boost: ${r.apps} apps cerradas · ${r.mb} MB") } } },
+            "🕹️ Control" to { openEditor() },
+            (if (cross != null) "🎯 Quitar mira" else "🎯 Mira") to { val on = cross == null; Auto.p(this).edit().putBoolean("cross", on).apply(); showCross(on) },
+            "💾 Guardar perfil" to { (gameNow ?: current)?.let { GameProfile.save(this, it); toast("Perfil guardado: este juego abrirá con este brillo y volumen") } },
+            (if (HapticService.running) "📳 Vibración: sí" else "📳 Vibración") to {
+                if (HapticService.running) HapticService.stop(this) else startActivity(Intent(this, MainActivity::class.java).putExtra("haptic", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
             "👁 Ocultar" to { hideBubble(); lastGame = Long.MAX_VALUE / 2 }
         )
         acts.chunked(2).forEach { row ->
@@ -197,7 +228,7 @@ class GameService : Service() {
         val m = Sys.mem(this); val b = Sys.battery(this)
         val used = ((m.totalMem - m.availMem) * 100 / m.totalMem)
         @Suppress("DEPRECATION") val hz = wm.defaultDisplay.refreshRate.toInt()
-        s.text = "⏰ ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())}   🔋 ${b.pct}% · ${b.tempC} °C\n🧠 RAM ${used}% usada · libre ${mb(m.availMem / 1024)}\n🖥️ Pantalla a $hz Hz"
+        s.text = "⏰ ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · 🎮 ${if (inGame) dur(System.currentTimeMillis() - sessionStart) else "-"}   🔋 ${b.pct}% · ${b.tempC} °C\n🧠 RAM ${used}% usada · libre ${mb(m.availMem / 1024)}\n🖥️ Pantalla a $hz Hz"
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -214,6 +245,99 @@ class GameService : Service() {
         bubble?.visibility = View.INVISIBLE
         h.postDelayed({ if (Build.VERSION.SDK_INT >= 28) s.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT); h.postDelayed({ bubble?.visibility = View.VISIBLE }, 1200) }, 350)
     }
+    // ---------------------------------------------------------------- juego: entrar / salir
+    private fun enterGame(pkg: String) {
+        gameNow = pkg; gamePkg = pkg; inGame = true; sessionStart = System.currentTimeMillis(); breakShown = 0
+        profileOld = GameProfile.apply(this, pkg)
+        startPad(pkg)
+        showCross(Auto.b(this, "cross"))
+    }
+    private fun leaveGame() {
+        if (gameNow == null) return
+        val played = System.currentTimeMillis() - sessionStart
+        if (played > 60_000) getSharedPreferences("procesos", MODE_PRIVATE).edit().putLong("played", getSharedPreferences("procesos", MODE_PRIVATE).getLong("played", 0) + played).apply()
+        gameNow = null; gamePkg = null; inGame = false
+        profileOld?.let { GameProfile.restore(this, it) }; profileOld = null
+        stopPad(); closeEditor(); showCross(false); hideBubble()
+    }
+    private fun startPad(pkg: String) {
+        stopPad()
+        if (!Pad.enabled(this) || StopService.instance == null || !Pad.start(this, pkg)) return
+        if (Pad.analog(this) && canOverlay(this)) {
+            val v = PadInput(this)
+            val lp = WindowManager.LayoutParams(1, 1, type(), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
+            lp.gravity = Gravity.TOP or Gravity.START
+            runCatching { wm.addView(v, lp); padWin = v; v.requestFocus() }
+        }
+    }
+    private fun stopPad() { Pad.stop(); padWin?.let { runCatching { wm.removeView(it) } }; padWin = null }
+    private fun openEditor() {
+        val pkg = gameNow ?: current ?: return
+        if (StopService.instance == null) { toast("Primero activa la accesibilidad de Procesos (Ajustes de la app)"); return }
+        panel?.let { runCatching { wm.removeView(it) } }; panel = null; stats = null
+        stopPad()
+        val e = PadEditor(this, pkg) { closeEditor(); startPad(pkg) }
+        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        runCatching { wm.addView(e, lp); editor = e; e.requestFocus(); bubble?.visibility = View.GONE }
+    }
+    private fun closeEditor() { editor?.let { runCatching { wm.removeView(it) } }; editor = null; bubble?.visibility = View.VISIBLE }
+    private fun showCross(on: Boolean) {
+        if (!on) { cross?.let { runCatching { wm.removeView(it) } }; cross = null; return }
+        if (cross != null || !canOverlay(this)) { cross?.load(this); return }
+        val v = CrossView(this).apply { load(this@GameService) }
+        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type(),
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        runCatching { wm.addView(v, lp); cross = v }
+    }
+    private fun showNight(on: Boolean) {
+        if (!on) { night?.let { runCatching { wm.removeView(it) } }; night = null; return }
+        val lvl = Auto.i(this, "nlevel", 40)
+        night?.let { if (it.level != lvl) { it.level = lvl; it.invalidate() }; return }
+        if (!canOverlay(this)) return
+        val v = NightView(this).apply { level = lvl }
+        val dm = android.util.DisplayMetrics(); @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+        val lp = WindowManager.LayoutParams(dm.widthPixels, dm.heightPixels + px(200f), type(),
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        lp.gravity = Gravity.TOP or Gravity.START; lp.y = -px(100f)
+        if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        runCatching { wm.addView(v, lp); night = v }
+    }
+
+    /** Alertas y funciones automáticas (cada 2 s). */
+    private fun extras(now: Long, b: Sys.Battery) {
+        showNight(Auto.nightActive(this))
+        // descanso
+        val brk = Auto.i(this, "break", 60)
+        if (inGame && brk > 0) { val mins = (now - sessionStart) / 60000; if (mins >= brk && mins / brk > breakShown) { breakShown = mins / brk
+            notify(20, "⏰ Llevas ${dur(now - sessionStart)} jugando", "Descansa la vista unos minutos y estira las manos 🙌"); HapticService.pulse(HapticService.vibrator(this), 300, 0.6f) } }
+        // calor
+        if (Auto.b(this, "heat", true) && b.tempC >= Auto.i(this, "heatmax", 43) && now - heatAt > 300_000) { heatAt = now
+            notify(21, "🔥 Tu cel está a ${b.tempC} °C", if (inGame) "Baja los gráficos del juego o descansa un rato para que no se trabe" else "Deja que se enfríe: quítale la funda o cierra apps pesadas") }
+        // carga
+        if (Auto.b(this, "charge")) {
+            if (b.charging && b.pct >= Auto.i(this, "chargemax", 80) && !chargeAlerted) { chargeAlerted = true
+                notify(22, "🔋 Batería al ${b.pct}%", "Desconecta el cargador para que tu batería dure más años"); HapticService.pulse(HapticService.vibrator(this), 500, 0.8f) }
+            if (!b.charging) chargeAlerted = false
+        }
+        // datos móviles
+        if (Auto.b(this, "datalimit") && now - dataAt > 1_800_000) { dataAt = now
+            thread { val used = DataUse.total(this, DataUse.MOBILE, DataUse.monthStart()); val lim = Auto.i(this, "datagb", 5) * 1_000_000_000L
+                val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+                if (used >= lim && Auto.i(this, "dataalerted", -1) != month) { Auto.p(this).edit().putInt("dataalerted", month).apply()
+                    notify(23, "📶 Usaste ${StorageInfo.gb(used)} de datos este mes", "Pasaste tu límite de ${Auto.i(this, "datagb", 5)} GB") } } }
+        if (now - widgetAt > 60_000) { widgetAt = now; runCatching { ProcWidget.refresh(this) } }
+    }
+    private fun notify(id: Int, title: String, text: String) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("alertas", "Alertas", NotificationManager.IMPORTANCE_HIGH))
+        val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "alertas") else @Suppress("DEPRECATION") Notification.Builder(this))
+            .setContentTitle(title).setContentText(text).setSmallIcon(android.R.drawable.ic_dialog_info).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(this, id, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        runCatching { nm.notify(id, n) }
+    }
+
     private fun brightMax() {
         if (!Settings.System.canWrite(this)) { toast("Da el permiso de brillo en Procesos → Juegos"); return }
         Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
