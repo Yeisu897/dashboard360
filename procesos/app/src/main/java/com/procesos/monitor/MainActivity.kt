@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -98,26 +99,27 @@ class MainActivity : Activity() {
         head.addView(button("⟳", CARD2, Color.WHITE) { show(tab) })
         root.addView(head)
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10f), px(4f), px(10f), px(6f)) }
-        listOf("Monitor", "Apps", "Historial", "Ajustes").forEachIndexed { i, s ->
-            val t = text(s, 14f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, px(10f), 0, px(10f)); setOnClickListener { show(i) } }
-            tabs.add(t); bar.addView(t, lp(0, -2, 1f).apply { setMargins(px(4f), 0, px(4f), 0) })
+        listOf("Monitor", "Sistema", "Apps", "Historial", "Ajustes").forEachIndexed { i, s ->
+            val t = text(s, 12.5f, bold = true).apply { maxLines = 1 }.apply { gravity = Gravity.CENTER; setPadding(0, px(10f), 0, px(10f)); setOnClickListener { show(i) } }
+            tabs.add(t); bar.addView(t, lp(0, -2, 1f).apply { setMargins(px(2.5f), 0, px(2.5f), 0) })
         }
         root.addView(bar)
         content = FrameLayout(this)
         root.addView(content, lp(-1, 0, 1f))
         setContentView(root)
         thread { Root.check() }
-        show(if (Sys.hasUsage(this)) 0 else 3)
+        show(if (Sys.hasUsage(this)) 0 else 4)
+        thread { SysInfo.loadGpu() }
     }
 
-    override fun onResume() { super.onResume(); resumed = true; if (tab == 3 || tab == 1 || tab == 2) show(tab) else tick() }
+    override fun onResume() { super.onResume(); resumed = true; if (tab >= 2) show(tab) else if (tab == 1) sysTick() else tick() }
     override fun onPause() { super.onPause(); resumed = false }
 
     private fun show(i: Int) {
         tab = i
         tabs.forEachIndexed { k, t -> t.background = if (k == i) round(GREEN, 18f) else round(CARD, 18f); t.setTextColor(if (k == i) Color.BLACK else Color.WHITE) }
         content.removeAllViews()
-        when (i) { 0 -> monitor(); 1 -> appsTab(); 2 -> historyTab(); else -> settingsTab() }
+        when (i) { 0 -> monitor(); 1 -> systemTab(); 2 -> appsTab(); 3 -> historyTab(); else -> settingsTab() }
     }
 
     private fun scroll(inner: LinearLayout) = ScrollView(this).apply { addView(inner); isFillViewport = true }
@@ -149,7 +151,7 @@ class MainActivity : Activity() {
         col.addView(card(text("Almacenamiento", 17f, bold = true), stoTxt))
         col.addView(card(text("Encendido desde hace", 17f, bold = true), upTxt))
         col.addView(card(text("Apps en segundo plano ahora", 17f, bold = true), text("Toca la pestaña Apps para verlas y cerrarlas.", 14f, SUB),
-            button("Ver apps", CARD2, Color.WHITE, true) { show(1) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
+            button("Ver apps", CARD2, Color.WHITE, true) { show(2) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
         content.addView(scroll(col))
         tick()
     }
@@ -183,8 +185,192 @@ class MainActivity : Activity() {
         toast("Cerrando apps en segundo plano…")
         thread {
             val freed = Sys.cleanAll(this)
-            h.post { toast("Listo: se liberaron $freed MB"); if (tab == 1) show(1) }
+            h.post { toast("Listo: se liberaron $freed MB"); if (tab == 2) show(2) }
         }
+    }
+
+
+    // ================================================================ SISTEMA
+    private lateinit var cpuChart: Chart
+    private lateinit var gpuChart: Chart
+    private lateinit var batChart: Chart
+    private lateinit var cpuNow: TextView
+    private lateinit var gpuNow: TextView
+    private lateinit var batNow: TextView
+    private lateinit var memNow: TextView
+    private lateinit var tempBox: LinearLayout
+    private lateinit var tempState: TextView
+    private val cpuHist = ArrayDeque<Float>(); private val gpuHist = ArrayDeque<Float>(); private val batHist = ArrayDeque<Float>()
+
+    private fun kv(k: String, v: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; setPadding(0, px(4f), 0, px(4f))
+        addView(text(k, 14f, SUB), lp(0, -2, 0.9f))
+        addView(text(v, 14f, Color.WHITE).apply { gravity = Gravity.END }, lp(0, -2, 1.3f))
+    }
+    private fun section(title: String, rows: List<Pair<String, String>>) = card(text(title, 17f, bold = true)).apply { rows.forEach { (k, v) -> addView(kv(k, v)) } }
+
+    private fun systemTab() {
+        val col = column()
+        // encabezado
+        col.addView(card(text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}", 19f, bold = true),
+            text("${SysInfo.socName()} · Android ${Build.VERSION.RELEASE}", 14f, SUB)))
+        // CPU en vivo
+        cpuChart = Chart(this, GREEN); cpuNow = text("", 14f, SUB)
+        col.addView(card(text("CPU en vivo", 17f, bold = true), cpuNow, cpuChart.apply { layoutParams = lp(-1, px(110f)).apply { topMargin = px(8f) } },
+            text("Carga estimada por la velocidad de los núcleos (Android no deja ver el % exacto sin root).", 12f, SUB).apply { setPadding(0, px(6f), 0, 0) }))
+        // GPU en vivo
+        gpuChart = Chart(this, BLUE); gpuNow = text("Leyendo GPU…", 14f, SUB)
+        col.addView(card(text("GPU", 17f, bold = true), gpuNow, gpuChart.apply { layoutParams = lp(-1, px(90f)).apply { topMargin = px(8f) } }))
+        // memoria
+        memNow = text("", 14f, SUB)
+        col.addView(card(text("Memoria", 17f, bold = true), memNow))
+        // batería en vivo
+        batChart = Chart(this, ORANGE, signed = true); batNow = text("", 14f, SUB)
+        col.addView(card(text("Batería en vivo", 17f, bold = true), batNow, batChart.apply { layoutParams = lp(-1, px(90f)).apply { topMargin = px(8f) } }).apply {
+            SysInfo.batteryStatic(this@MainActivity).forEach { (k, v) -> addView(kv(k, v)) } })
+        // temperaturas
+        tempState = text("", 14f, SUB); tempBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(card(text("Temperaturas", 17f, bold = true), tempState, tempBox))
+        // datos fijos
+        col.addView(section("Procesador", listOf("Chip" to SysInfo.socName(), "Fabricante" to SysInfo.socVendor(), "Núcleos" to "${Runtime.getRuntime().availableProcessors()}",
+            "Grupos" to SysInfo.clusters().joinToString(" + "), "Mínima" to "${SysInfo.minFreq()} MHz", "Gobernador" to SysInfo.governor(), "Arquitectura" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "—"))))
+        val gpuCard = section("Gráficos", emptyList())
+        col.addView(gpuCard)
+        thread {
+            SysInfo.loadGpu(); val g = SysInfo.gpu
+            val vk = SysInfo.vulkan(this)
+            h.post { g?.let { listOf("GPU" to it.renderer, "Fabricante" to it.vendor, "OpenGL ES" to it.gl.removePrefix("OpenGL ES "), "Extensiones" to "${it.exts}", "Vulkan" to vk).forEach { (k, v) -> gpuCard.addView(kv(k, v)) } } }
+        }
+        col.addView(section("Pantalla", SysInfo.display(this)))
+        col.addView(section("Red", SysInfo.network(this)))
+        col.addView(section("Dispositivo", SysInfo.device()))
+        val cams = SysInfo.cameras(this)
+        if (cams.isNotEmpty()) col.addView(section("Cámaras", cams))
+        col.addView(perfCard())
+        val sens = SysInfo.sensors(this)
+        val sensCard = card(text("Sensores (${sens.size})", 17f, bold = true), text("Toca para ver la lista", 13f, SUB))
+        sensCard.setOnClickListener { AlertDialog.Builder(this).setTitle("Sensores (${sens.size})").setItems(sens.toTypedArray(), null).setPositiveButton("Cerrar", null).show() }
+        col.addView(sensCard)
+        content.addView(scroll(col))
+        sysTick()
+    }
+
+    /** Rendimiento: perfiles y límites con root; atajos y animaciones sin root. */
+    private fun perfCard(): View {
+        val box = card(text("⚡ Rendimiento", 17f, bold = true))
+        if (Root.available) {
+            box.addView(text("Root detectado: puedes limitar o subir al máximo la CPU y la GPU. Los cambios se quitan al reiniciar.", 13f, SUB))
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(8f), 0, px(4f)) }
+            listOf(Triple("🔋 Ahorro", GREEN, 0), Triple("⚖️ Normal", BLUE, 1), Triple("🚀 Rendimiento", RED, 2)).forEach { (l, c, k) ->
+                row.addView(button(l, c, if (c == RED) Color.WHITE else Color.BLACK, true) {
+                    if (k == 2) AlertDialog.Builder(this).setTitle("Modo rendimiento").setMessage("La CPU y la GPU se quedarán a su velocidad máxima. El cel se calentará más y gastará más batería. ¿Seguir?")
+                        .setPositiveButton("Sí") { _, _ -> applyProfile(k) }.setNegativeButton("No", null).show()
+                    else applyProfile(k)
+                }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
+            }
+            box.addView(row)
+            box.addView(button("Ajustar velocidad máxima por núcleos…", CARD2, Color.WHITE, true) { tuneDialog() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(6f) } })
+        } else {
+            box.addView(text("Sin root, Android no deja cambiar la velocidad de la CPU ni de la GPU (ninguna app puede). Esto es lo que sí se puede:", 13f, SUB))
+            fun opt(t: String, d: String, run: () -> Unit) = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = round(CARD2, 14f); setPadding(px(12f), px(10f), px(12f), px(10f))
+                layoutParams = lp().apply { topMargin = px(8f) }; setOnClickListener { run() }
+                addView(text(t, 15f, bold = true)); addView(text(d, 12.5f, SUB))
+            }
+            box.addView(opt("Limitar procesos en segundo plano", "Opciones de desarrollador → \"Límite de procesos en segundo plano\" (por ejemplo, 2 o 3 procesos).") { openDev() })
+            box.addView(opt("Modo de rendimiento (Huawei)", "Ajustes → Batería → \"Modo de rendimiento\": el cel usa más velocidad para juegos.") { runCatching { startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }.onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) } })
+            box.addView(opt("Restringir apps que gastan batería", "Optimización de batería: evita que apps corran en segundo plano.") { runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
+            // animaciones
+            val cur = Tune.animScale(this)
+            box.addView(text("Velocidad de animaciones: ${if (cur == 0f) "apagadas" else "${cur}x"}", 15f, bold = true).apply { setPadding(0, px(12f), 0, px(2f)) })
+            if (Tune.canWriteSecure(this)) {
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(4f), 0, 0) }
+                listOf("Apagadas" to 0f, "0.5x rápido" to 0.5f, "1x normal" to 1f).forEach { (l, v) ->
+                    r.addView(button(l, if (cur == v) GREEN else CARD2, if (cur == v) Color.BLACK else Color.WHITE, true) {
+                        toast(if (Tune.setAnim(this, v)) "Animaciones: $l" else "No se pudo cambiar"); show(1) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
+                }
+                box.addView(r)
+            } else {
+                box.addView(text("Para que la app pueda cambiarlas, conecta el cel a una PC con depuración USB y escribe una sola vez:", 12.5f, SUB))
+                box.addView(text(Tune.ADB, 12.5f, GREEN).apply { typeface = Typeface.MONOSPACE; background = round(0xFF0A0F18.toInt(), 10f); setPadding(px(10f), px(8f), px(10f), px(8f))
+                    layoutParams = lp().apply { topMargin = px(6f) }
+                    setOnClickListener { (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("adb", Tune.ADB)); toast("Comando copiado") } })
+                box.addView(text("O cámbialas a mano en Opciones de desarrollador (\"Escala de animación\").", 12.5f, SUB).apply { setPadding(0, px(6f), 0, 0) })
+            }
+        }
+        return box
+    }
+
+    private fun applyProfile(k: Int) {
+        thread { val ok = Tune.profile(k); h.post { toast(if (ok) listOf("Modo ahorro activado", "Velocidad normal de fábrica", "Modo rendimiento activado")[k] else "No se pudo cambiar (tu kernel no lo permite)"); show(1) } }
+    }
+
+    private fun tuneDialog() {
+        thread {
+            val ps = Tune.policies(); val gf = Tune.gpuFreqs(); val gm = Tune.gpuMax()
+            h.post {
+                if (ps.isEmpty()) { toast("Tu kernel no deja cambiar las velocidades"); return@post }
+                val items = ps.map { p -> "Núcleos ${p.cpus}: máx ${p.maxNow / 1000} MHz (${p.gov})" } + (if (gf.isNotEmpty()) listOf("GPU: máx ${gm / 1_000_000} MHz") else emptyList())
+                AlertDialog.Builder(this).setTitle("¿Qué quieres ajustar?").setItems(items.toTypedArray()) { _, i ->
+                    if (i < ps.size) {
+                        val p = ps[i]
+                        AlertDialog.Builder(this).setTitle("Velocidad máxima · núcleos ${p.cpus}").setItems(p.freqs.reversed().map { "${it / 1000} MHz" + if (it == p.freqs.last()) " (de fábrica)" else "" }.toTypedArray()) { _, j ->
+                            thread { val ok = Tune.setMax(p, p.freqs.reversed()[j]); h.post { toast(if (ok) "Listo" else "No se pudo"); show(1) } }
+                        }.setNeutralButton("Gobernador…") { _, _ ->
+                            AlertDialog.Builder(this).setTitle("Gobernador").setItems(p.govs.toTypedArray()) { _, j -> thread { Tune.setGov(p, p.govs[j]); h.post { show(1) } } }.show()
+                        }.show()
+                    } else {
+                        AlertDialog.Builder(this).setTitle("Velocidad máxima de la GPU").setItems(gf.reversed().map { "${it / 1_000_000} MHz" }.toTypedArray()) { _, j ->
+                            thread { val ok = Tune.setGpuMax(gf.reversed()[j]); h.post { toast(if (ok) "Listo" else "No se pudo"); show(1) } }
+                        }.show()
+                    }
+                }.show()
+            }
+        }
+    }
+
+    private fun openDev() {
+        runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }.onFailure {
+            AlertDialog.Builder(this).setTitle("Opciones de desarrollador").setMessage("Primero actívalas: Ajustes → Acerca del teléfono → toca 7 veces \"Número de compilación\". Luego vuelve aquí.").setPositiveButton("Ir a Acerca del teléfono") { _, _ -> runCatching { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) } }.show()
+        }
+    }
+
+    private fun push(q: ArrayDeque<Float>, v: Float) { q.addLast(v); while (q.size > 60) q.removeFirst() }
+
+    private fun sysTick() {
+        if (!resumed || tab != 1 || !::cpuChart.isInitialized) return
+        // CPU
+        val cpu = Sys.cpu()
+        val load = cpu.filter { it.second > 0 }.let { l -> if (l.isEmpty()) -1f else l.map { it.first.toFloat() / it.second }.average().toFloat() }
+        if (load >= 0) { push(cpuHist, load); cpuChart.set(cpuHist.toList(), "${(load * 100).toInt()}%") }
+        cpuNow.text = if (load < 0) "Tu sistema no deja leer la velocidad de los núcleos." else
+            cpu.mapIndexed { i, (c, _) -> "N${i + 1}: ${if (c > 0) "$c" else "—"}" }.chunked(4).joinToString("\n") { it.joinToString("   ") } + "  (MHz)"
+        // GPU
+        val gl = SysInfo.gpuLoad(); val (gc, gm) = SysInfo.gpuClock()
+        val name = SysInfo.gpu?.renderer ?: "GPU"
+        if (gl >= 0) { push(gpuHist, gl / 100f); gpuChart.set(gpuHist.toList(), "$gl%") }
+        else if (gc > 0 && gm > 0) { push(gpuHist, gc.toFloat() / gm); gpuChart.set(gpuHist.toList(), "$gc MHz") }
+        gpuNow.text = name + when { gl >= 0 -> " · uso $gl%" + (if (gc > 0) " · $gc MHz" else ""); gc > 0 -> " · $gc de $gm MHz"; else -> "\nTu cel no deja ver el uso de la GPU sin root." }
+        gpuChart.visibility = if (gl >= 0 || gc > 0) View.VISIBLE else View.GONE
+        // memoria
+        val mi = SysInfo.meminfo(); val m = Sys.mem(this)
+        val swT = mi["SwapTotal"] ?: 0; val swF = mi["SwapFree"] ?: 0
+        memNow.text = "RAM: ${mb((m.totalMem - m.availMem) / 1024)} usada de ${mb(m.totalMem / 1024)}" +
+            (mi["Cached"]?.let { "\nEn caché: ${mb(it)}" } ?: "") + (mi["Buffers"]?.let { " · Búferes: ${mb(it)}" } ?: "") +
+            (if (swT > 0) "\nRAM extendida / swap: ${mb(swT - swF)} usada de ${mb(swT)}" else "") +
+            "\nAndroid empieza a cerrar apps con menos de ${mb(m.threshold / 1024)} libres"
+        // batería
+        val (ma, v) = SysInfo.batteryNow(this); val b = Sys.battery(this)
+        push(batHist, (ma / 3000f).coerceIn(-1f, 1f)); batChart.set(batHist.toList(), "${ma} mA")
+        val w = kotlin.math.abs(ma) / 1000f * v
+        batNow.text = "${b.pct}% · ${if (ma > 0 || b.charging) "cargando" else "descargando"} · ${kotlin.math.abs(ma)} mA · ${String.format("%.2f", w)} W\n${String.format("%.2f", v)} V · ${b.tempC} °C · salud ${b.health}"
+        // temperaturas
+        tempState.text = "Estado: ${SysInfo.thermalStatus(this)}"
+        tempBox.removeAllViews()
+        val ts = SysInfo.temps()
+        if (ts.isEmpty()) tempBox.addView(text("Tu sistema no deja leer los sensores de temperatura (batería: ${b.tempC} °C).", 13f, SUB))
+        ts.forEach { (n, c) -> tempBox.addView(kv(n, String.format("%.1f °C", c)).apply { (getChildAt(1) as TextView).setTextColor(if (c > 60) RED else if (c > 45) ORANGE else GREEN) }) }
+        h.postDelayed({ sysTick() }, 1000)
     }
 
     // ================================================================ APPS
@@ -199,10 +385,10 @@ class MainActivity : Activity() {
             background = round(if (on) BLUE else CARD, 16f); setPadding(px(12f), px(7f), px(12f), px(7f)); setOnClickListener { run() }
             layoutParams = lp(-2, -2).apply { marginEnd = px(8f) }
         }
-        chips.addView(chip("Activas", filter == 0) { filter = 0; show(1) })
-        chips.addView(chip("Todas", filter == 1) { filter = 1; show(1) })
-        chips.addView(chip(if (prefs.showSystem) "Sistema: sí" else "Sistema: no", prefs.showSystem) { prefs.showSystem = !prefs.showSystem; show(1) })
-        chips.addView(chip("Elegir activas", false) { apps.filter { (it.service || it.recent) && !it.stopped && !it.foreground && it.pkg !in prefs.whitelist }.forEach { selected.add(it.pkg) }; show(1) })
+        chips.addView(chip("Activas", filter == 0) { filter = 0; show(2) })
+        chips.addView(chip("Todas", filter == 1) { filter = 1; show(2) })
+        chips.addView(chip(if (prefs.showSystem) "Sistema: sí" else "Sistema: no", prefs.showSystem) { prefs.showSystem = !prefs.showSystem; show(2) })
+        chips.addView(chip("Elegir activas", false) { apps.filter { (it.service || it.recent) && !it.stopped && !it.foreground && it.pkg !in prefs.whitelist }.forEach { selected.add(it.pkg) }; show(2) })
         wrap.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
         val list = column()
         list.addView(text("Cargando apps…", 15f, SUB).apply { setPadding(px(18f), px(16f), 0, 0) })
@@ -219,7 +405,7 @@ class MainActivity : Activity() {
         thread {
             val l = Sys.apps(this, prefs.showSystem)
             h.post {
-                if (tab != 1) return@post
+                if (tab != 2) return@post
                 apps = l
                 list.removeAllViews()
                 val shown = if (filter == 0) l.filter { it.foreground || it.service || (!it.stopped && it.lastUsed > 0) } else l
@@ -323,7 +509,7 @@ class MainActivity : Activity() {
         thread {
             val (events, summary) = Sys.history(this)
             h.post {
-                if (tab != 2) return@post
+                if (tab != 3) return@post
                 col.removeAllViews()
                 col.addView(text("Últimas apps en segundo plano (24 h)", 18f, bold = true).apply { setPadding(px(18f), px(8f), px(18f), px(2f)) })
                 col.addView(text("Las más recientes primero. \"Servicio\" es cuando la app siguió trabajando sin estar en pantalla (música, ubicación, descargas…).", 13f, SUB).apply { setPadding(px(18f), 0, px(18f), px(6f)) })
@@ -388,7 +574,7 @@ class MainActivity : Activity() {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, 0) }
             r.addView(ImageView(this).apply { setImageDrawable(icon(p)) }, LinearLayout.LayoutParams(px(28f), px(28f)).apply { marginEnd = px(8f) })
             r.addView(text(label(p), 14f), lp(0, -2, 1f))
-            r.addView(button("Quitar", CARD2, Color.WHITE, true) { prefs.whitelist = prefs.whitelist - p; show(3) })
+            r.addView(button("Quitar", CARD2, Color.WHITE, true) { prefs.whitelist = prefs.whitelist - p; show(4) })
             wlBox.addView(r)
         }
         col.addView(wlBox)
@@ -427,5 +613,33 @@ class Gauge(ctx: Context) : View(ctx) {
         p.color = if (v > 0.85f) RED else if (v > 0.7f) ORANGE else GREEN; c.drawArc(r, 135f, 270f * v, false, p)
         t.textSize = s * 0.22f; c.drawText(label, s / 2, s / 2 + s * 0.08f, t)
         t.textSize = s * 0.09f; t.color = SUB; c.drawText("usada", s / 2, s / 2 + s * 0.22f, t); t.color = Color.WHITE
+    }
+}
+
+/** Gráfica de línea con relleno (valores 0..1, o -1..1 si signed). */
+class Chart(ctx: Context, private val color: Int, private val signed: Boolean = false) : View(ctx) {
+    private var data: List<Float> = emptyList()
+    private var label = ""
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * ctx.resources.displayMetrics.density; this.color = color; strokeJoin = Paint.Join.ROUND }
+    private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grid = Paint().apply { this.color = 0x22FFFFFF; strokeWidth = 1f }
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.WHITE; textAlign = Paint.Align.RIGHT; typeface = Typeface.DEFAULT_BOLD; textSize = 13f * ctx.resources.displayMetrics.scaledDensity }
+    private val path = android.graphics.Path()
+    fun set(d: List<Float>, l: String) { data = d; label = l; invalidate() }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val bg = Paint().apply { this.color = 0xFF111A2A.toInt() }
+        c.drawRoundRect(0f, 0f, w, h, 18f, 18f, bg)
+        for (k in 1..3) c.drawLine(0f, h * k / 4, w, h * k / 4, grid)
+        if (data.size >= 2) {
+            fun y(v: Float) = if (signed) h / 2 - v * h * 0.45f else h - v.coerceIn(0f, 1f) * h * 0.9f - h * 0.05f
+            val step = w / 59f; val x0 = w - (data.size - 1) * step
+            path.reset(); path.moveTo(x0, y(data[0]))
+            data.forEachIndexed { i, v -> if (i > 0) path.lineTo(x0 + i * step, y(v)) }
+            val fp = android.graphics.Path(path); fp.lineTo(w, if (signed) h / 2 else h); fp.lineTo(x0, if (signed) h / 2 else h); fp.close()
+            fillP.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, (color and 0x00FFFFFF) or 0x66000000, color and 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP)
+            c.drawPath(fp, fillP); c.drawPath(path, line)
+        }
+        c.drawText(label, w - 12f, t.textSize + 8f, t)
     }
 }
