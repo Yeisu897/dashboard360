@@ -115,7 +115,7 @@ class OptimizeReceiver : BroadcastReceiver() {
 /** Filtro de luz azul / modo noche. */
 class NightView(ctx: Context) : View(ctx) {
     var level = 40
-    override fun onDraw(c: Canvas) { c.drawColor(Color.argb((level * 1.8f).toInt().coerceIn(0, 200), 255, 120, 20)) }
+    override fun onDraw(c: Canvas) { c.drawColor(Color.argb((level * 2.2f).toInt().coerceIn(0, 255), 255, 120, 20)) }
 }
 
 /** Mira para juegos de disparos. */
@@ -124,10 +124,11 @@ class CrossView(ctx: Context) : View(ctx) {
     companion object { val colors = intArrayOf(0xFFFF2D55.toInt(), 0xFF3DFF6E.toInt(), 0xFF22D3FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFE53D.toInt(), 0xFFFF3DCB.toInt())
         val names = listOf("Rojo", "Verde", "Azul", "Blanco", "Amarillo", "Rosa"); val styles = listOf("Punto", "Cruz", "Círculo", "Cruz + punto") }
     var style = 3; var color = 0; var size = 50; var ox = 0; var oy = 0
+    var inWindow = false   // en la ventana flotante el desplazamiento lo hace la ventana
     fun load(ctx: Context) { val a = Auto.p(ctx); style = a.getInt("cs", 3); color = a.getInt("cc", 0); size = a.getInt("csz", 50); ox = a.getInt("cx", 0); oy = a.getInt("cy", 0); invalidate() }
     override fun onDraw(c: Canvas) {
         val d = resources.displayMetrics.density
-        val cx = width / 2f + ox * d; val cy = height / 2f + oy * d; val s = (6 + size / 4f) * d
+        val cx = width / 2f + (if (inWindow) 0 else ox) * d; val cy = height / 2f + (if (inWindow) 0 else oy) * d; val s = (6 + size / 4f) * d
         val col = colors[color.coerceIn(0, colors.size - 1)]
         // borde oscuro para que se vea en cualquier fondo
         for (pass in 0..1) {

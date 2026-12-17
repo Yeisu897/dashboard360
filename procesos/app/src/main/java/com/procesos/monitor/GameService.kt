@@ -282,14 +282,20 @@ class GameService : Service() {
         runCatching { wm.addView(e, lp); editor = e; e.requestFocus(); bubble?.visibility = View.GONE }
     }
     private fun closeEditor() { editor?.let { runCatching { wm.removeView(it) } }; editor = null; bubble?.visibility = View.VISIBLE }
+    private var crossLp: WindowManager.LayoutParams? = null
+    /** Ventana chiquita solo del tamaño de la mira: así los toques pasan al juego (Android 12+ bloquea ventanas que tapan toda la pantalla). */
     private fun showCross(on: Boolean) {
-        if (!on) { cross?.let { runCatching { wm.removeView(it) } }; cross = null; return }
-        if (cross != null || !canOverlay(this)) { cross?.load(this); return }
-        val v = CrossView(this).apply { load(this@GameService) }
-        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type(),
+        if (!on) { cross?.let { runCatching { wm.removeView(it) } }; cross = null; crossLp = null; return }
+        if (!canOverlay(this)) return
+        val ap = Auto.p(this)
+        val v = cross ?: CrossView(this).apply { inWindow = true }
+        v.load(this)
+        val lp = crossLp ?: WindowManager.LayoutParams(px(120f), px(120f), type(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        lp.gravity = Gravity.CENTER; lp.x = px(ap.getInt("cx", 0).toFloat()); lp.y = px(ap.getInt("cy", 0).toFloat())
+        lp.alpha = 0.8f
         if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        runCatching { wm.addView(v, lp); cross = v }
+        if (cross == null) runCatching { wm.addView(v, lp); cross = v; crossLp = lp } else runCatching { wm.updateViewLayout(v, lp) }
     }
     private fun showNight(on: Boolean) {
         if (!on) { night?.let { runCatching { wm.removeView(it) } }; night = null; return }
@@ -301,6 +307,7 @@ class GameService : Service() {
         val lp = WindowManager.LayoutParams(dm.widthPixels, dm.heightPixels + px(200f), type(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
         lp.gravity = Gravity.TOP or Gravity.START; lp.y = -px(100f)
+        lp.alpha = 0.8f   // con más opacidad Android 12+ bloquea los toques debajo
         if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         runCatching { wm.addView(v, lp); night = v }
     }
