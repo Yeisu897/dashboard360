@@ -22,12 +22,17 @@ adb shell input swipe 540 1700 540 500 400; shot 2b_juegos 2
 tap "Apps"; shot 3_apps 5
 adb shell input tap 735 2240; shot 4_sistema 4
 tap "Más"; shot 5_mas 3
-tap "Sonido"; shot 6_sonido 3
-adb shell input swipe 540 1700 540 500 400; shot 6b_sonido 2
-adb shell input keyevent BACK; sleep 1; tap "Almacenamiento"; shot 7_almacenamiento 8
-adb shell input keyevent BACK; sleep 1; tap "Tiempo de uso"; shot 8_uso 6
-adb shell input keyevent BACK; sleep 1; tap "Prueba de video"; shot 9_video 3
-tap "▶  INICIAR PRUEBA"; shot 9b_video_corriendo 3; shot 9c_video_fin 8
-adb shell input swipe 540 1700 540 400 400; shot 9d_codecs 2
+adb shell input swipe 540 1800 540 700 400; sleep 1; shot 5b_mas 1
+tap "Pantalla"; shot 6_pantalla 3
+tap "▶  Iniciar prueba de pantalla"; shot 6b_negro 1; adb shell input tap 540 1200; adb shell input tap 540 1200; adb shell input tap 540 1200; adb shell input tap 540 1200; adb shell input tap 540 1200; adb shell input tap 540 1200; shot 6c_degradado 1; adb shell input tap 540 1200; shot 6d_nitidez 1
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1
+adb shell input swipe 540 1800 540 700 400; sleep 1
+tap "Prueba de CPU"; tap "▶  INICIAR PRUEBA DE CPU"; shot 7_cpu_corriendo 6; shot 7b_cpu_fin 18
+adb shell input keyevent BACK; sleep 1; adb shell input swipe 540 1800 540 700 400; sleep 1
+tap "Prueba de GPU"; tap "▶  INICIAR PRUEBA DE GPU"; shot 8_gpu_corriendo 5; shot 8b_gpu_fin 22
+adb shell input keyevent BACK; sleep 1; adb shell input swipe 540 1800 540 700 400; sleep 1
+tap "Prueba de batería"; shot 9_bateria 4; adb shell input swipe 540 1700 540 600 400; shot 9b_bateria 2
+adb shell input keyevent BACK; sleep 1; adb shell input swipe 540 1800 540 700 400; sleep 1
+tap "Prueba de estrés"; tap "▶  INICIAR ESTRÉS (3 min)"; shot 10_estres 20
 adb logcat -d | grep -iE "FATAL|AndroidRuntime: (java|Caused)" | tail -30 > shots/log.txt
 ls -la shots
