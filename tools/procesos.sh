@@ -15,11 +15,11 @@ adb logcat -c
 adb shell am start -n $PKG/.MainActivity
 shot 1_monitor 5
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb pull /sdcard/ui.xml shots/ui.xml
-X=$(grep -o 'text="Apps"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' shots/ui.xml | grep -o '\[[0-9]*,[0-9]*\]\[' | head -1 | tr -d '[]' | tr ',' ' ')
-set -- $X; adb shell input tap $(( $1 + 60 )) $(( $2 + 30 )); shot 2_apps 6
-X=$(grep -o 'text="Historial"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
-set -- $X; adb shell input tap $(( $1 + 60 )) $(( $2 + 30 )); shot 3_historial 5
-X=$(grep -o 'text="Ajustes"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
-set -- $X; adb shell input tap $(( $1 + 60 )) $(( $2 + 30 )); shot 4_ajustes 3
-adb logcat -d | grep -iE "FATAL|AndroidRuntime" | tail -30 > shots/log.txt
+X=$(grep -o 'text="Sistema"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
+set -- $X; adb shell input tap $(( $1 + 40 )) $(( $2 + 30 )); shot 2_sistema 5
+adb shell input swipe 540 1800 540 500 400; shot 3_sistema2 2
+adb shell input swipe 540 1800 540 500 400; shot 4_sistema3 2
+adb shell input swipe 540 1800 540 500 400; shot 5_sistema4 2
+adb shell input swipe 540 1800 540 500 400; shot 6_sistema5 2
+adb logcat -d | grep -iE "FATAL|AndroidRuntime: (java|Caused)" | tail -30 > shots/log.txt
 ls -la shots
