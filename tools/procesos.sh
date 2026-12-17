@@ -17,14 +17,17 @@ tap() { adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity
 shot 1_inicio 6
-tap "⚡  OPTIMIZAR"; shot 1b_optimizando 0; shot 1c_optimizado 3
+adb shell input swipe 540 1800 540 700 400; shot 1b_inicio 2
 tap "Juegos"; shot 2_juegos 4
-adb shell input swipe 540 1700 540 500 400; shot 2b_juegos 2
-tap "Apps"; shot 3_apps 5
-adb shell input tap 735 2240; shot 4_sistema 4
-tap "Más"; shot 5_mas 3
-tap "Pantalla"; sleep 2; tap "▶  Iniciar prueba de pantalla"; sleep 1; for k in 1 2 3 4 5 6; do adb shell input tap 540 1200; sleep 0.3; done; shot 6c_degradado 1; adb shell input tap 540 1200; shot 6d_nitidez 1
-adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
-tap "Prueba de estrés"; sleep 2; tap "▶  INICIAR ESTRÉS (3 min)"; shot 10_estres 25; shot 10b_estres 15
+for k in 1 2 3 4 5 6; do adb shell input swipe 540 1900 540 600 300; sleep 1; shot 2_juegos_$k 1; done
+tap "Más"; shot 3_mas 3
+adb shell input swipe 540 1800 540 600 300; shot 3b_mas 2
+adb shell input swipe 540 1800 540 600 300; shot 3c_mas 2
+adb shell input keyevent BACK; sleep 1; tap "Más"; sleep 2
+for p in "Limpiador" "Analizador de Wi-Fi" "Uso de datos" "Automático y widget" "Prueba de hardware" "Logros" "Temas" "Probar mi control" "Pantalla" "Prueba de batería"; do
+  tap "$p"; sleep 4; n=$(echo "$p" | tr ' ' '_'); shot "4_$n" 1; adb shell input swipe 540 1800 540 700 300; shot "4_${n}_b" 2
+  adb shell input keyevent BACK; sleep 2
+done
+tap "Temas"; sleep 2; tap "Rojo gamer"; sleep 3; adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2; shot 5_tema_rojo 2
 adb logcat -d | grep -E "AndroidRuntime" | head -40 > shots/log.txt
 ls -la shots
