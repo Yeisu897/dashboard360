@@ -140,6 +140,7 @@ class MainActivity : Activity() {
         if (Sys.hasUsage(this)) runCatching { GameService.sync(this) }
         runCatching { ProcWidget.refresh(this) }
         if (intent?.getBooleanExtra("haptic", false) == true) { show(1); h.postDelayed({ startHaptic() }, 500) }
+        intent?.getIntExtra("open", -1)?.let { if (it >= 0) { sub = it; show(4) } }
     }
 
     override fun onResume() { super.onResume(); resumed = true; when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
@@ -956,7 +957,7 @@ class MainActivity : Activity() {
             12 -> if (ok) show(4)
         }
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (intent.getBooleanExtra("haptic", false)) { show(1); h.postDelayed({ startHaptic() }, 400) } }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); intent.getIntExtra("open", -1).let { if (it >= 0) { sub = it; show(4) } }; if (intent.getBooleanExtra("haptic", false)) { show(1); h.postDelayed({ startHaptic() }, 400) } }
 
     // ================================================================ JUEGOS: extras
     private fun gameExtras(col: LinearLayout) {

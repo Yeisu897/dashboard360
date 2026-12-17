@@ -20,14 +20,11 @@ shot 1_inicio 6
 adb shell input swipe 540 1800 540 700 400; shot 1b_inicio 2
 tap "Juegos"; shot 2_juegos 4
 for k in 1 2 3 4 5 6; do adb shell input swipe 540 1900 540 600 300; sleep 1; shot 2_juegos_$k 1; done
-tap "Más"; shot 3_mas 3
-adb shell input swipe 540 1800 540 600 300; shot 3b_mas 2
-adb shell input swipe 540 1800 540 600 300; shot 3c_mas 2
-adb shell input keyevent BACK; sleep 1; tap "Más"; sleep 2
-for p in "Limpiador" "Analizador de Wi-Fi" "Uso de datos" "Automático y widget" "Prueba de hardware" "Logros" "Temas" "Probar mi control" "Pantalla" "Prueba de batería"; do
-  tap "$p"; sleep 4; n=$(echo "$p" | tr ' ' '_'); shot "4_$n" 1; adb shell input swipe 540 1800 540 700 300; shot "4_${n}_b" 2
-  adb shell input keyevent BACK; sleep 2
+for n in 18 19 20 12 7 10 16 17; do
+  adb shell am start -S -n $PKG/.MainActivity --ei open $n; sleep 5; shot "4_p$n" 1; adb shell input swipe 540 1800 540 700 300; shot "4_p${n}_b" 2
+  adb shell input swipe 540 1800 540 700 300; shot "4_p${n}_c" 2
 done
-tap "Temas"; sleep 2; tap "Rojo gamer"; sleep 3; adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2; shot 5_tema_rojo 2
+adb shell am start -S -n $PKG/.MainActivity --ei open 20; sleep 4; tap "Rojo gamer"; sleep 3; adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2; shot 5_tema_rojo 2
+adb shell am start -S -n $PKG/.MainActivity --ei open 20; sleep 4; tap "Neón (azul y rosa)"; sleep 2
 adb logcat -d | grep -E "AndroidRuntime" | head -40 > shots/log.txt
 ls -la shots
