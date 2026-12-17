@@ -4,6 +4,8 @@ on:
   push:
     paths-ignore:
       - 'monitos/**'
+      - 'procesos/**'
+      - '.github/workflows/compilar-procesos.yml'
       - '.github/workflows/compilar-monitos.yml'
   workflow_dispatch:
 
