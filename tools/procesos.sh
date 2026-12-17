@@ -26,5 +26,5 @@ tap "Más"; shot 5_mas 3
 tap "Pantalla"; sleep 2; tap "▶  Iniciar prueba de pantalla"; sleep 1; for k in 1 2 3 4 5 6; do adb shell input tap 540 1200; sleep 0.3; done; shot 6c_degradado 1; adb shell input tap 540 1200; shot 6d_nitidez 1
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
 tap "Prueba de estrés"; sleep 2; tap "▶  INICIAR ESTRÉS (3 min)"; shot 10_estres 25; shot 10b_estres 15
-adb logcat -d | grep -iE "FATAL|AndroidRuntime: (java|Caused)" | tail -30 > shots/log.txt
+adb logcat -d | grep -E "AndroidRuntime" | head -40 > shots/log.txt
 ls -la shots
