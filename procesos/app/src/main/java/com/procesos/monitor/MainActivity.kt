@@ -130,6 +130,9 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); resumed = true; when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
     override fun onPause() { super.onPause(); resumed = false }
+    @Deprecated("") override fun onBackPressed() {
+        if (tab == 4 && sub != 0) { sub = 0; show(4) } else if (tab != 0) show(0) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
 
     private fun show(i: Int) {
         tab = i
