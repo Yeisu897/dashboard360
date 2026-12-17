@@ -792,7 +792,7 @@ class MainActivity : Activity() {
     private var drainOn = false
     private fun batteryTab() {
         val col = column(); backToMore(col)
-        val design = BatteryTest.design(this); val est = BatteryTest.estimatedFull(this)
+        val design = BatteryTest.design(this); val est = BatteryTest.estimatedFull(this).let { if (design > 0 && it > design * 13 / 10) 0 else it }
         val healthPct = if (design > 0 && est > 0) (est * 100 / design).coerceAtMost(100) else -1
         val ring = HealthRing(this)
         if (healthPct > 0) ring.set(healthPct / 100f, "$healthPct%", "SALUD DE BATERÍA", if (healthPct >= 85) GREEN else if (healthPct >= 70) ORANGE else RED)
