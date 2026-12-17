@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -131,10 +132,12 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); resumed = true; when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
     override fun onPause() { super.onPause(); resumed = false }
     @Deprecated("") override fun onBackPressed() {
+        overlayView?.let { it.onExit?.invoke(); overlayView = null; return }
         if (tab == 4 && sub != 0) { sub = 0; show(4) } else if (tab != 0) show(0) else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun show(i: Int) {
+        CpuBench.cancel = true; stressOn = false; drainOn = false; keepOn(false)
         tab = i
         tabs.forEachIndexed { k, t ->
             t.background = if (k == i) round(0x3322D3FF, 16f, 0x8822D3FF.toInt()) else null
@@ -142,7 +145,7 @@ class MainActivity : Activity() {
             t.animate().scaleX(if (k == i) 1.08f else 1f).scaleY(if (k == i) 1.08f else 1f).setDuration(160).start()
         }
         content.removeAllViews()
-        when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); 3 -> soundTab(); 4 -> storageTab(); 5 -> usageTab(); 6 -> videoTab(); else -> moreTab() } }
+        when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); 3 -> soundTab(); 4 -> storageTab(); 5 -> usageTab(); 6 -> videoTab(); 7 -> displayTab(); 8 -> cpuTab(); 9 -> gpuTab(); 10 -> batteryTab(); 11 -> stressTab(); else -> moreTab() } }
         content.getChildAt(0)?.let { it.alpha = 0f; it.translationY = px(18f).toFloat(); it.animate().alpha(1f).translationY(0f).setDuration(260).start() }
     }
 
@@ -371,6 +374,12 @@ class MainActivity : Activity() {
         col.addView(big("🔊", "Sonido", "Amplificador de volumen, ecualizador y control por canal") { sub = 3; show(4) })
         col.addView(big("💾", "Almacenamiento", "Capacidad, espacio libre y apps que más ocupan") { sub = 4; show(4) })
         col.addView(big("⏱️", "Tiempo de uso", "Cuánto usas el cel hoy y en la semana, por app") { sub = 5; show(4) })
+        col.addView(big("🖥️", "Pantalla", "Brillo, saturación, contraste y prueba de píxeles") { sub = 7; show(4) })
+        col.addView(head("  PRUEBAS DE RENDIMIENTO", 13f, SUB).apply { setPadding(px(18f), px(12f), 0, px(2f)) })
+        col.addView(big("🧠", "Prueba de CPU", "Velocidad del procesador: un núcleo y todos") { sub = 8; show(4) })
+        col.addView(big("🎮", "Prueba de GPU", "Gráficos 3D: FPS en 3 escenas") { sub = 9; show(4) })
+        col.addView(big("🔥", "Prueba de estrés", "3 min al 100%: ¿se calienta y baja la velocidad?") { sub = 11; show(4) })
+        col.addView(big("🔋", "Prueba de batería", "Salud, capacidad real, cargador y duración") { sub = 10; show(4) })
         col.addView(big("🎬", "Prueba de video", "Fluidez, FPS, pantalla y formatos de video") { sub = 6; show(4) })
         col.addView(big("🕘", "Historial de segundo plano", "Las últimas apps que corrieron sin estar en pantalla") { sub = 1; show(4) })
         col.addView(big("🌐", "Prueba de velocidad", "Ping, bajada, subida y tu versión de Wi-Fi") { startActivity(Intent(this, SpeedActivity::class.java)) })
@@ -601,6 +610,256 @@ class MainActivity : Activity() {
         }
         col.addView(cc)
         content.addView(scroll(col))
+    }
+
+
+    // ================================================================ PANTALLA
+    private fun bp() = getSharedPreferences("bench", MODE_PRIVATE)
+    private fun keepOn(on: Boolean) { if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+
+    private fun displayTab() {
+        val col = column(); backToMore(col)
+        val cr = contentResolver
+        // brillo
+        val bc = card(head("☀️ BRILLO"))
+        if (!Boost.canBrightness(this)) bc.addView(button("Dar permiso para cambiar el brillo", ORANGE, Color.BLACK, true) { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) })
+        else {
+            val auto = runCatching { Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE) == 1 }.getOrDefault(false)
+            val cur = runCatching { Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128)
+            val lab = text("Nivel: ${cur * 100 / 255}%", 14f)
+            bc.addView(lab)
+            bc.addView(seek(255, cur, ORANGE) { v -> runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, 0); Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, v.coerceAtLeast(1)) }; lab.text = "Nivel: ${v * 100 / 255}%" })
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
+            r.addView(button(if (auto) "Automático: sí" else "Automático: no", if (auto) BLUE else CARD2, Color.WHITE, true) { runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, if (auto) 0 else 1) }; show(4) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
+            r.addView(button("☀️ Máximo", ORANGE, Color.BLACK, true) { runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, 0); Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, 255) }; show(4) }, lp(0, -2, 1f))
+            bc.addView(r)
+        }
+        col.addView(bc)
+        // color con root
+        val cc = card(head("🌈 SATURACIÓN Y CONTRASTE"))
+        if (Root.available) {
+            val sp = bp()
+            val satL = text("", 14f); val conL = text("", 14f)
+            fun applyColor() {
+                val sat = sp.getInt("sat", 100) / 100f; val con = sp.getInt("con", 100) / 100f; val off = (1f - con) / 2f
+                thread {
+                    Root.run("service call SurfaceFlinger 1022 f $sat")
+                    if (con == 1f) Root.run("service call SurfaceFlinger 1015 i32 0")
+                    else Root.run("service call SurfaceFlinger 1015 i32 1 f $con f 0 f 0 f 0 f 0 f $con f 0 f 0 f 0 f 0 f $con f 0 f $off f $off f $off f 1")
+                }
+                satL.text = "Saturación: ${(sat * 100).toInt()}%"; conL.text = "Contraste: ${(con * 100).toInt()}%"
+            }
+            cc.addView(text("Tienes root: estos cambios afectan a TODA la pantalla (juegos, videos, todo).", 13f, GREEN))
+            cc.addView(satL); cc.addView(seek(150, sp.getInt("sat", 100) - 50, PINK) { v -> sp.edit().putInt("sat", v + 50).apply(); applyColor() })
+            cc.addView(conL); cc.addView(seek(60, sp.getInt("con", 100) - 80, BLUE) { v -> sp.edit().putInt("con", v + 80).apply(); applyColor() })
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
+            listOf(Triple("Normal", 100, 100), Triple("Vívido", 135, 108), Triple("Súper", 170, 115)).forEach { (l, s, c) ->
+                r.addView(button(l, CARD2, Color.WHITE, true) { sp.edit().putInt("sat", s).putInt("con", c).apply(); applyColor(); show(4) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) }) }
+            cc.addView(r)
+            satL.text = "Saturación: ${sp.getInt("sat", 100)}%"; conL.text = "Contraste: ${sp.getInt("con", 100)}%"
+        } else {
+            cc.addView(text("Android no deja que una app cambie los colores de toda la pantalla sin root. Pero tu Huawei ya trae su propio modo vívido:", 13.5f, SUB))
+            cc.addView(text("1. Toca el botón de abajo (Ajustes → Pantalla y brillo).\n2. Entra a \"Modo y temperatura de color\".\n3. Elige \"Vivo\" (más saturación y contraste).\n4. En temperatura, \"Frío\" se ve más nítido y brillante.", 13.5f).apply { setPadding(0, px(8f), 0, px(8f)) })
+            cc.addView(button("Abrir ajustes de pantalla", BLUE, Color.BLACK, true) { runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } })
+            cc.addView(text("La nitidez depende del panel y no se puede subir por software; lo que la hace parecer más nítida es el modo Vivo, la temperatura fría y la resolución alta (Ajustes → Pantalla → Resolución).", 12f, SUB).apply { setPadding(0, px(8f), 0, 0) })
+        }
+        col.addView(cc)
+        // prueba de pantalla
+        col.addView(card(head("🔍 PRUEBA DE PANTALLA"), text("Colores sólidos para encontrar píxeles muertos, degradados para ver el contraste, líneas finas para la nitidez y prueba táctil. Toca la pantalla para pasar a la siguiente; atrás para salir.", 13f, SUB),
+            button("▶  Iniciar prueba de pantalla", GREEN) { screenTest() }.apply { layoutParams = lp().apply { topMargin = px(10f) } }))
+        content.addView(scroll(col))
+    }
+
+    private fun screenTest() {
+        val v = ScreenTestView(this)
+        rootFrame.addView(v, FrameLayout.LayoutParams(-1, -1))
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        v.onExit = { rootFrame.removeView(v); window.decorView.systemUiVisibility = 0 }
+        overlayView = v
+    }
+    private var overlayView: ScreenTestView? = null
+
+    // ================================================================ CPU
+    private fun cpuTab() {
+        val col = column(); backToMore(col)
+        val sp = bp()
+        val ring = HealthRing(this).apply { set(0f, "CPU", SysInfo.socName().uppercase(), BLUE) }
+        col.addView(ring, lp(-1, px(220f)))
+        val prog = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(BLUE) }
+        val st = text("Mide qué tan rápido es tu procesador con tareas reales: primero con un núcleo y luego con todos (${Runtime.getRuntime().availableProcessors()}). Tarda unos 15 segundos.", 13f, SUB)
+        val res = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var go: TextView
+        go = button("▶  INICIAR PRUEBA DE CPU", GREEN) {
+            go.isEnabled = false; go.alpha = 0.5f; keepOn(true); ring.spin(true); res.removeAllViews()
+            thread {
+                val t0 = SysInfo.temps().maxOfOrNull { it.second }
+                val r = CpuBench.run { s, f -> h.post { st.text = s; prog.progress = (f * 100).toInt() } }
+                val t1 = SysInfo.temps().maxOfOrNull { it.second }
+                h.post {
+                    keepOn(false); go.isEnabled = true; go.alpha = 1f; go.text = "▶  REPETIR"; ring.spin(false)
+                    if (CpuBench.cancel) return@post
+                    val bestM = maxOf(sp.getInt("cpu_m", 0), r.multi)
+                    sp.edit().putInt("cpu_s", maxOf(sp.getInt("cpu_s", 0), r.single)).putInt("cpu_m", bestM).putInt("cpu_last_s", r.single).putInt("cpu_last_m", r.multi).apply()
+                    ring.set((r.multi.toFloat() / bestM).coerceIn(0f, 1f), "${r.multi}", "MULTINÚCLEO", GREEN)
+                    st.text = "Un núcleo: ${r.single} puntos · Todos los núcleos: ${r.multi} puntos"
+                    r.parts.forEachIndexed { i, (s, m) -> res.addView(text("${CpuBench.names[i]}:  $s  /  $m", 13.5f).apply { setPadding(0, px(4f), 0, 0) }) }
+                    if (t0 != null && t1 != null) res.addView(text("Temperatura: ${t0.toInt()} °C → ${t1.toInt()} °C", 13f, ORANGE).apply { setPadding(0, px(6f), 0, 0) })
+                    res.addView(text("Mejor resultado guardado: ${sp.getInt("cpu_s", 0)} / $bestM. Más puntos = más rápido. Compara antes y después de usar el Boost, o con la batería en ahorro.", 12f, SUB).apply { setPadding(0, px(6f), 0, 0) })
+                }
+            }
+        }
+        col.addView(card(head("🧠 PRUEBA DE CPU"), st, prog.apply { layoutParams = lp().apply { setMargins(0, px(8f), 0, px(8f)) } }, res, go.apply { layoutParams = lp().apply { topMargin = px(10f) } }))
+        if (sp.getInt("cpu_last_m", 0) > 0) st.text = "Último resultado: ${sp.getInt("cpu_last_s", 0)} (un núcleo) · ${sp.getInt("cpu_last_m", 0)} (todos)"
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ GPU
+    private fun gpuTab() {
+        val col = column(); backToMore(col)
+        val sp = bp()
+        val box = FrameLayout(this).apply { background = round(0xFF000000.toInt(), 18f) }
+        val fpsT = text("", 22f, Color.WHITE, true).apply { typeface = title; setShadowLayer(6f, 0f, 0f, Color.BLACK); setPadding(px(12f), px(8f), 0, 0) }
+        val st = text("Dibuja un fractal 3 veces cada vez más pesado (7 s cada escena) y mide los FPS. Tarda ~21 segundos. GPU: ${SysInfo.gpu?.renderer ?: "—"}", 13f, SUB)
+        val res = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var go: TextView
+        go = button("▶  INICIAR PRUEBA DE GPU", GREEN) {
+            go.isEnabled = false; go.alpha = 0.5f; keepOn(true); res.removeAllViews(); box.removeAllViews()
+            val gl = GLSurfaceView(this)
+            gl.setEGLContextClientVersion(2)
+            val r = GpuBench({ s, f -> h.post { fpsT.text = "${GpuBench.sceneNames[s]} · ${"%.1f".format(f)} FPS" } }) { list ->
+                h.post {
+                    keepOn(false); go.isEnabled = true; go.alpha = 1f; go.text = "▶  REPETIR"
+                    val sc = GpuBench.score(list)
+                    sp.edit().putInt("gpu", maxOf(sp.getInt("gpu", 0), sc)).putInt("gpu_last", sc).apply()
+                    fpsT.text = "Puntuación: $sc"
+                    list.forEachIndexed { i, f -> res.addView(text("${GpuBench.sceneNames[i]}: ${"%.1f".format(f)} FPS", 14f).apply { setPadding(0, px(4f), 0, 0) }) }
+                    val worst = list.last()
+                    res.addView(text(when { worst >= 30 -> "Excelente: aguanta juegos pesados."; list[1] >= 30 -> "Bien: juegos medianos fluidos; en los pesados baja gráficos."; list[0] >= 30 -> "Básica: mejor jugar en calidad baja."; else -> "Muy limitada para juegos 3D." }, 13.5f, BLUE).apply { setPadding(0, px(6f), 0, 0) })
+                    res.addView(text("Mejor resultado guardado: ${sp.getInt("gpu", 0)}", 12f, SUB))
+                    h.postDelayed({ runCatching { box.removeView(gl) } }, 300)
+                }
+            }
+            gl.setRenderer(r); gl.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            box.addView(gl, FrameLayout.LayoutParams(-1, -1)); box.addView(fpsT)
+        }
+        col.addView(card(head("🎮 PRUEBA DE GPU"), box.apply { layoutParams = lp(-1, px(260f)).apply { setMargins(0, px(8f), 0, px(8f)) } }, st, res, go.apply { layoutParams = lp().apply { topMargin = px(10f) } }))
+        if (sp.getInt("gpu_last", 0) > 0) fpsT.text = "Último: ${sp.getInt("gpu_last", 0)}"
+        box.addView(fpsT)
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ ESTRÉS
+    private var stressOn = false
+    private fun stressTab() {
+        val col = column(); backToMore(col)
+        val chart = Chart(this, PINK); val tchart = Chart(this, ORANGE)
+        val st = text("Pone el procesador al 100% durante 3 minutos y mide si baja su velocidad por el calor (\"throttling\"). Es normal que el cel se caliente.", 13f, SUB)
+        val res = text("", 14f, Color.WHITE, true)
+        lateinit var go: TextView
+        go = button("▶  INICIAR ESTRÉS (3 min)", GREEN) {
+            if (stressOn) { stressOn = false; return@button }
+            stressOn = true; go.text = "■  DETENER"; keepOn(true)
+            val scores = ArrayList<Float>(); val temps = ArrayList<Float>(); var first = 0
+            thread {
+                val end = System.currentTimeMillis() + 180_000
+                while (stressOn && System.currentTimeMillis() < end) {
+                    val s = CpuBench.stressStep(3000); if (first == 0) first = s
+                    scores.add(s.toFloat()); temps.add(BatteryTest.intent(this)?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0)?.div(10f) ?: 0f)
+                    val left = (end - System.currentTimeMillis()) / 1000
+                    h.post {
+                        chart.set(scores.map { it / (first * 1.15f) }, "$s pts"); tchart.set(temps.map { (it - 20f) / 30f }, "${temps.last().toInt()} °C")
+                        st.text = "Corriendo… faltan ${left.coerceAtLeast(0)} s"
+                    }
+                }
+                h.post {
+                    stressOn = false; keepOn(false); go.text = "▶  REPETIR"
+                    if (scores.size < 3) { st.text = "Detenido."; return@post }
+                    val last = scores.takeLast(3).average(); val best = scores.max()
+                    val stab = (last / best * 100).toInt()
+                    st.text = "Terminado."
+                    res.text = "Estabilidad: $stab%  ·  ${if (stab >= 90) "No baja casi nada, excelente." else if (stab >= 75) "Baja un poco con el calor, normal." else "Baja bastante con el calor: en juegos largos puede trabarse."}\nTemperatura: ${temps.first().toInt()} °C → ${temps.max().toInt()} °C"
+                    res.setTextColor(if (stab >= 90) GREEN else if (stab >= 75) ORANGE else RED)
+                }
+            }
+        }
+        col.addView(card(head("🔥 PRUEBA DE ESTRÉS"), st, text("Rendimiento", 12.5f, SUB).apply { setPadding(0, px(8f), 0, 0) }, chart.apply { layoutParams = lp(-1, px(120f)) },
+            text("Temperatura de la batería", 12.5f, SUB).apply { setPadding(0, px(8f), 0, 0) }, tchart.apply { layoutParams = lp(-1, px(100f)) }, res.apply { setPadding(0, px(8f), 0, 0) },
+            go.apply { layoutParams = lp().apply { topMargin = px(10f) } }))
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ BATERÍA
+    private var drainOn = false
+    private fun batteryTab() {
+        val col = column(); backToMore(col)
+        val design = BatteryTest.design(this); val est = BatteryTest.estimatedFull(this)
+        val healthPct = if (design > 0 && est > 0) (est * 100 / design).coerceAtMost(100) else -1
+        val ring = HealthRing(this)
+        if (healthPct > 0) ring.set(healthPct / 100f, "$healthPct%", "SALUD DE BATERÍA", if (healthPct >= 85) GREEN else if (healthPct >= 70) ORANGE else RED)
+        else ring.set(BatteryTest.pct(this) / 100f, "${BatteryTest.pct(this)}%", "CARGA", GREEN)
+        col.addView(ring, lp(-1, px(220f)))
+        val b = BatteryTest.intent(this)
+        val cyc = b?.getIntExtra("android.os.extra.CYCLE_COUNT", -1) ?: -1
+        col.addView(card(head("🔋 TU BATERÍA"), text(
+            "Estado: ${BatteryTest.health(this)}" +
+            (if (design > 0) "\nCapacidad de fábrica: $design mAh" else "") +
+            (if (est > 0) "\nCapacidad real estimada: ~$est mAh" else "\nCapacidad real: carga arriba de 15% para estimarla") +
+            (if (cyc >= 0) "\nCiclos de carga: $cyc" else "") +
+            "\nTemperatura: ${(b?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f} °C · Voltaje: ${(b?.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, 0) ?: 0) / 1000f} V", 14f).apply { setLineSpacing(0f, 1.25f) },
+            text("La capacidad real es un cálculo aproximado con lo que reporta el sistema; es más exacta con la carga entre 50% y 100%.", 11.5f, SUB).apply { setPadding(0, px(6f), 0, 0) }))
+        // cargador
+        val live = text("", 26f, GREEN, true).apply { typeface = title }
+        val liveSub = text("", 13f, SUB)
+        var maxW = 0f
+        col.addView(card(head("⚡ PRUEBA DEL CARGADOR"), live, liveSub))
+        fun chargeTick() {
+            if (tab != 4 || sub != 10) return
+            val (ma, v) = BatteryTest.current(this)
+            if (BatteryTest.charging(this)) {
+                val w = ma * v / 1000f; maxW = maxOf(maxW, w)
+                live.text = "${"%.1f".format(w)} W"; live.setTextColor(GREEN)
+                liveSub.text = "$ma mA · ${"%.2f".format(v)} V · máximo: ${"%.1f".format(maxW)} W\n" + when { maxW >= 25 -> "Carga súper rápida ✅"; maxW >= 15 -> "Carga rápida"; maxW >= 7.5 -> "Carga normal"; else -> "Carga lenta: revisa el cable o usa el cargador original" } +
+                    "\nTip: con la pantalla prendida y el cel caliente carga más lento."
+            } else { live.text = "Desconectado"; live.setTextColor(SUB); liveSub.text = "Conecta el cargador para medir su velocidad real en watts. Consumo ahora: $ma mA" }
+            h.postDelayed({ chargeTick() }, 1000)
+        }
+        // prueba de duración
+        val chart = Chart(this, BLUE)
+        val dst = text("Mide cuánto consume tu cel durante 3 minutos y calcula cuántas horas te duraría la batería. Desconecta el cargador antes.", 13f, SUB)
+        val dres = text("", 14f, Color.WHITE, true)
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(8f), 0, 0) }
+        fun startDrain(heavy: Boolean) {
+            if (drainOn) { drainOn = false; return }
+            if (BatteryTest.charging(this)) { toast("Desconecta el cargador primero"); return }
+            drainOn = true; keepOn(true); dres.text = ""
+            val samples = ArrayList<Float>(); val p0 = BatteryTest.pct(this)
+            val workers = if (heavy) List(Runtime.getRuntime().availableProcessors()) { thread { var x = 0.0; while (drainOn) { x += Math.sin(x) + 1 } } } else emptyList()
+            thread {
+                val end = System.currentTimeMillis() + 180_000
+                while (drainOn && System.currentTimeMillis() < end) {
+                    Thread.sleep(1000); samples.add(BatteryTest.current(this).first.toFloat())
+                    val left = (end - System.currentTimeMillis()) / 1000; val avg = samples.average()
+                    h.post { val mx = maxOf(samples.max(), 1f); chart.set(samples.map { it / (mx * 1.1f) }, "${samples.last().toInt()} mA"); dst.text = "Midiendo (${if (heavy) "uso pesado" else "uso ligero"})… faltan ${left.coerceAtLeast(0)} s · promedio ${avg.toInt()} mA" }
+                }
+                val ok = System.currentTimeMillis() >= end
+                drainOn = false; workers.forEach { it.join(200) }
+                h.post {
+                    keepOn(false)
+                    if (!ok || samples.isEmpty()) { dst.text = "Prueba detenida."; return@post }
+                    val avg = samples.average().toFloat(); val cap = if (est > 0) est else if (design > 0) design else 5000
+                    val full = cap / avg; val now = full * BatteryTest.pct(this) / 100f
+                    dst.text = "Terminado. Consumo promedio: ${avg.toInt()} mA"
+                    dres.text = "Con batería llena: ~${"%.1f".format(full)} h de ${if (heavy) "juego pesado" else "uso ligero"}\nCon tu ${BatteryTest.pct(this)}% actual: ~${"%.1f".format(now)} h" +
+                        (if (p0 != BatteryTest.pct(this)) "\nBajó ${p0 - BatteryTest.pct(this)}% en 3 minutos" else "")
+                }
+            }
+        }
+        modes.addView(button("📖 Uso ligero", CARD2, Color.WHITE, true) { startDrain(false) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
+        modes.addView(button("🔥 Uso pesado", PINK, Color.BLACK, true) { startDrain(true) }, lp(0, -2, 1f))
+        col.addView(card(head("⏳ PRUEBA DE DURACIÓN"), dst, chart.apply { layoutParams = lp(-1, px(110f)).apply { topMargin = px(8f) } }, dres.apply { setPadding(0, px(8f), 0, 0) }, modes,
+            text("Toca el mismo botón otra vez para detener.", 11.5f, SUB).apply { setPadding(0, px(4f), 0, 0) }))
+        content.addView(scroll(col))
+        chargeTick()
     }
 
     private fun backToMore(col: LinearLayout) = col.addView(button("‹  Más", CARD2, Color.WHITE, true) { sub = 0; show(4) }.apply { layoutParams = lp(-2, -2).apply { setMargins(px(14f), px(2f), 0, px(4f)) } })
@@ -1155,6 +1414,43 @@ class FluidTest(ctx: Context) : View(ctx) {
         }
         txt.textSize = h * 0.2f
         c.drawText(if (running) "${fpsNow.toInt()} FPS" else if (frames > 0) "LISTO" else "${hz.toInt()} Hz", w / 2, h / 2 + h * 0.07f, txt)
+    }
+}
+
+/** Prueba de pantalla: colores, degradados, nitidez y táctil. */
+class ScreenTestView(ctx: Context) : View(ctx) {
+    var onExit: (() -> Unit)? = null
+    private var step = 0
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trail = android.graphics.Path()
+    private val names = listOf("Negro", "Blanco", "Rojo", "Verde", "Azul", "Gris", "Degradado", "Nitidez", "Táctil")
+    init { isClickable = true }
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (step == 8) {
+            when (e.actionMasked) { android.view.MotionEvent.ACTION_DOWN -> { if (e.y < height * 0.08f) { onExit?.invoke(); return true }; trail.moveTo(e.x, e.y) }; android.view.MotionEvent.ACTION_MOVE -> trail.lineTo(e.x, e.y) }
+            invalidate(); return true
+        }
+        if (e.action == android.view.MotionEvent.ACTION_UP) { step++; invalidate() }
+        return true
+    }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        p.shader = null; p.style = Paint.Style.FILL
+        when (step) {
+            0 -> c.drawColor(Color.BLACK); 1 -> c.drawColor(Color.WHITE); 2 -> c.drawColor(Color.RED); 3 -> c.drawColor(Color.GREEN); 4 -> c.drawColor(Color.BLUE); 5 -> c.drawColor(0xFF808080.toInt())
+            6 -> { val cols = intArrayOf(Color.WHITE, Color.RED, Color.GREEN, Color.BLUE); for (i in 0..3) { p.shader = android.graphics.LinearGradient(0f, 0f, w, 0f, Color.BLACK, cols[i], android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, h * i / 4, w, h * (i + 1) / 4, p) }; p.shader = null
+                for (k in 0 until 16) { p.color = Color.rgb(k * 17, k * 17, k * 17); c.drawRect(w * k / 16, h * 0.46f, w * (k + 1) / 16, h * 0.54f, p) } }
+            7 -> { c.drawColor(Color.WHITE); p.color = Color.BLACK; var x = 0f; while (x < w / 2) { c.drawRect(x, 0f, x + 1, h / 2, p); x += 2 }; var y = 0f; while (y < h / 2) { c.drawRect(w / 2, y, w, y + 1, p); y += 2 }
+                p.textSize = 9f; for (i in 0 until 30) c.drawText("Nitidez ABCDEFGHIJ abcdefghij 0123456789 ¿Se lee bien?", 8f, h / 2 + 20f + i * 12f, p)
+                p.textSize = 14f; for (i in 0 until 12) c.drawText("Texto mediano: si se ve borroso, la pantalla o la resolución es baja", 8f, h * 0.8f + i * 18f, p) }
+            8 -> { c.drawColor(0xFF0A0F1C.toInt()); p.color = 0x2222D3FF; var gx = 0f; while (gx < w) { c.drawLine(gx, 0f, gx, h, p); gx += 60 }; var gy = 0f; while (gy < h) { c.drawLine(0f, gy, w, gy, p); gy += 60 }
+                p.style = Paint.Style.STROKE; p.strokeWidth = 10f; p.color = 0xFF3DFFA8.toInt(); p.strokeCap = Paint.Cap.ROUND; c.drawPath(trail, p) }
+            else -> { onExit?.invoke(); return }
+        }
+        p.style = Paint.Style.FILL; p.shader = null; p.textSize = 34f; p.textAlign = Paint.Align.CENTER
+        p.color = if (step == 1 || step == 7) 0x88000000.toInt() else 0x88FFFFFF.toInt()
+        c.drawText(if (step == 8) "Táctil: dibuja por toda la pantalla · toca aquí arriba para salir" else "${names[step]} (${step + 1}/9) · busca puntos raros · toca para seguir", w / 2, h * 0.05f, p)
+        p.textAlign = Paint.Align.LEFT
     }
 }
 
