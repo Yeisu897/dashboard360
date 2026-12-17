@@ -758,12 +758,12 @@ class MainActivity : Activity() {
         lateinit var go: TextView
         go = button("▶  INICIAR ESTRÉS (3 min)", GREEN) {
             if (stressOn) { stressOn = false; return@button }
-            stressOn = true; go.text = "■  DETENER"; keepOn(true)
+            stressOn = true; CpuBench.cancel = false; go.text = "■  DETENER"; keepOn(true)
             val scores = ArrayList<Float>(); val temps = ArrayList<Float>(); var first = 0
             thread {
                 val end = System.currentTimeMillis() + 180_000
                 while (stressOn && System.currentTimeMillis() < end) {
-                    val s = CpuBench.stressStep(3000); if (first == 0) first = s
+                    val s = CpuBench.stressStep(3000); if (first <= 0) first = maxOf(s, 1)
                     scores.add(s.toFloat()); temps.add(BatteryTest.intent(this)?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0)?.div(10f) ?: 0f)
                     val left = (end - System.currentTimeMillis()) / 1000
                     val sc = scores.toList(); val tc = temps.toList()
