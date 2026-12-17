@@ -61,6 +61,7 @@ class GameService : Service() {
     private var lastGame = 0L
     private var games: Set<String> = emptySet()
     private var gamesAt = 0L
+    @Volatile private var barOn = true
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Float) = (v * dp).toInt()
 
@@ -77,10 +78,11 @@ class GameService : Service() {
             .setContentTitle("Game Bar activa").setContentText("La burbuja aparece cuando abres un juego").setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(pi).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(7, n)
+        AudioBoost.load(this)
         h.post(poll)
     }
 
-    override fun onDestroy() { running = false; h.removeCallbacksAndMessages(null); hideBubble(); super.onDestroy() }
+    override fun onDestroy() { running = false; AudioBoost.release(); h.removeCallbacksAndMessages(null); hideBubble(); super.onDestroy() }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
     private val poll = object : Runnable {
@@ -88,11 +90,12 @@ class GameService : Service() {
             thread {
                 val now = System.currentTimeMillis()
                 if (now - gamesAt > 30000) { games = GameStore(this@GameService).gamePkgs(this@GameService); gamesAt = now }
+                barOn = GameStore(this@GameService).barOn
                 val fg = foreground()
                 h.post {
                     if (fg != null) current = fg
                     val isGame = current != null && current in games
-                    if (isGame) { lastGame = now; if (bubble == null && canOverlay(this@GameService)) showBubble() }
+                    if (isGame) { lastGame = now; if (bubble == null && barOn && canOverlay(this@GameService)) showBubble() }
                     else if (bubble != null && now - lastGame > 4000) { hideBubble(); thread { Boost.restore(this@GameService) } }
                     updateStats()
                 }

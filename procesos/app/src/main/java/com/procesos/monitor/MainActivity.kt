@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(14f), px(6f), px(14f), px(6f)) }
         v.forEach { addView(it) }
     }
-    private fun head(s: String) = text(s, 17f, bold = true).apply { typeface = title; letterSpacing = 0.04f }
+    private fun head(s: String, size: Float = 17f, color: Int = Color.WHITE, bold: Boolean = true) = text(s, size, color, bold).apply { typeface = title; letterSpacing = 0.04f }
     private fun lp(w: Int = -1, h: Int = -2, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private fun label(pkg: String) = labels[pkg] ?: runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg).also { labels[pkg] = it }
@@ -139,7 +139,7 @@ class MainActivity : Activity() {
             t.animate().scaleX(if (k == i) 1.08f else 1f).scaleY(if (k == i) 1.08f else 1f).setDuration(160).start()
         }
         content.removeAllViews()
-        when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); else -> moreTab() } }
+        when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); 3 -> soundTab(); 4 -> storageTab(); 5 -> usageTab(); 6 -> videoTab(); else -> moreTab() } }
         content.getChildAt(0)?.let { it.alpha = 0f; it.translationY = px(18f).toFloat(); it.animate().alpha(1f).translationY(0f).setDuration(260).start() }
     }
 
@@ -276,7 +276,7 @@ class MainActivity : Activity() {
                 gs.barOn = v
                 if (v) { if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
                     runCatching { GameService.start(this@MainActivity) }; toast("Game Bar activada: abre un juego") }
-                else { GameService.stop(this@MainActivity) }
+                else if (!AudioBoost.anyOn(this@MainActivity)) { GameService.stop(this@MainActivity) }
                 h.postDelayed({ show(1) }, 300)
             } })
         barCard.addView(br)
@@ -365,10 +365,238 @@ class MainActivity : Activity() {
             addView(text("›", 26f, BLUE, true))
             setOnClickListener { run() }
         }
+        col.addView(big("🔊", "Sonido", "Amplificador de volumen, ecualizador y control por canal") { sub = 3; show(4) })
+        col.addView(big("💾", "Almacenamiento", "Capacidad, espacio libre y apps que más ocupan") { sub = 4; show(4) })
+        col.addView(big("⏱️", "Tiempo de uso", "Cuánto usas el cel hoy y en la semana, por app") { sub = 5; show(4) })
+        col.addView(big("🎬", "Prueba de video", "Fluidez, FPS, pantalla y formatos de video") { sub = 6; show(4) })
         col.addView(big("🕘", "Historial de segundo plano", "Las últimas apps que corrieron sin estar en pantalla") { sub = 1; show(4) })
         col.addView(big("🌐", "Prueba de velocidad", "Ping, bajada, subida y tu versión de Wi-Fi") { startActivity(Intent(this, SpeedActivity::class.java)) })
         col.addView(big("⚙️", "Ajustes y permisos", "Acceso al uso, accesibilidad, lista blanca") { sub = 2; show(4) })
         col.addView(big("📊", "Sistema completo", "CPU, GPU, memoria, temperaturas, rendimiento") { show(3) })
+        content.addView(scroll(col))
+    }
+
+
+    // ================================================================ SONIDO
+    private fun seek(max: Int, value: Int, color: Int, onChange: (Int) -> Unit) = android.widget.SeekBar(this).apply {
+        this.max = max; progress = value
+        progressTintList = android.content.res.ColorStateList.valueOf(color); thumbTintList = android.content.res.ColorStateList.valueOf(color)
+        setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, user: Boolean) { if (user) onChange(p) }
+            override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+        })
+    }
+
+    private fun soundTab() {
+        val col = column(); backToMore(col)
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        // amplificador
+        val g = AudioBoost.gain(this)
+        val db = text("", 34f, PINK, true).apply { typeface = title; gravity = Gravity.CENTER }
+        fun dbTxt(p: Int) { db.text = if (p == 0) "APAGADO" else "+${"%.1f".format(p * 0.2f)} dB"; db.setTextColor(if (p > 70) RED else if (p > 40) ORANGE else PINK) }
+        dbTxt(g)
+        val amp = card(head("🔊 AMPLIFICADOR DE VOLUMEN"),
+            text("Sube el volumen por encima del máximo normal (hasta +20 dB). Funciona en música, videos y juegos.", 13f, SUB), db)
+        amp.addView(seek(100, g, PINK) { p -> AudioBoost.setGain(this, p); dbTxt(p)
+            if (p > 0 && !GameService.running) runCatching { GameService.start(this) } })
+        val presetsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
+        listOf("Apagado" to 0, "+25%" to 25, "+50%" to 50, "Máximo" to 100).forEach { (l, v) ->
+            presetsRow.addView(button(l, CARD2, Color.WHITE, true) { AudioBoost.setGain(this, v); if (v > 0 && !GameService.running) runCatching { GameService.start(this) }; show(4) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) })
+        }
+        amp.addView(presetsRow)
+        amp.addView(text("⚠️ Arriba de +50% el sonido puede distorsionar y forzar la bocina. Úsalo con volumen moderado y no por horas con audífonos.", 12f, ORANGE).apply { setPadding(0, px(8f), 0, 0) })
+        AudioBoost.ensure()
+        if (AudioBoost.error != null && !AudioBoost.active && g == 0) amp.addView(text("Tu sistema podría bloquear el amplificador global: ${AudioBoost.error}", 11.5f, SUB))
+        col.addView(amp)
+        // ecualizador
+        val eqCard = card(head("🎚️ ECUALIZADOR"))
+        val info = AudioBoost.eqInfo()
+        if (info == null) eqCard.addView(text("Tu cel no permite ecualizador global.", 13f, SUB))
+        else {
+            val (n, freqs, range) = info
+            val lv = AudioBoost.bands(this, n)
+            val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
+            val es = mapOf("Normal" to "Normal", "Classical" to "Clásica", "Dance" to "Dance", "Flat" to "Plano", "Folk" to "Folk", "Heavy Metal" to "Metal", "Hip Hop" to "Hip Hop", "Jazz" to "Jazz", "Pop" to "Pop", "Rock" to "Rock")
+            chips.addView(button(if (AudioBoost.eqOn(this)) "Apagar" else "Apagado", if (AudioBoost.eqOn(this)) RED else CARD2, Color.WHITE, true) { AudioBoost.eqOff(this); show(4) }.apply { layoutParams = lp(-2, -2).apply { marginEnd = px(6f) } })
+            AudioBoost.presets().forEachIndexed { i, nm ->
+                val on = AudioBoost.eqOn(this) && AudioBoost.preset(this) == i
+                chips.addView(button(es[nm] ?: nm, if (on) BLUE else CARD2, Color.WHITE, true) { AudioBoost.usePreset(this, i); if (!GameService.running) runCatching { GameService.start(this) }; show(4) }.apply { layoutParams = lp(-2, -2).apply { marginEnd = px(6f) } })
+            }
+            eqCard.addView(hs)
+            for (b in 0 until n) {
+                val f = freqs[b] / 1000
+                val lab = text("", 13f, Color.WHITE)
+                fun lt(m: Int) { lab.text = "${if (f >= 1000) "${f / 1000} kHz" else "$f Hz"}   ${if (m >= 0) "+" else ""}${"%.1f".format(m / 100f)} dB" }
+                lt(lv[b])
+                eqCard.addView(lab.apply { setPadding(0, px(8f), 0, 0) })
+                eqCard.addView(seek(range[1] - range[0], lv[b] - range[0], BLUE) { p -> val m = p + range[0]; AudioBoost.setBand(this, b, m); lt(m)
+                    if (!GameService.running) runCatching { GameService.start(this) } })
+            }
+            eqCard.addView(text("Graves ← → Agudos", 11.5f, SUB).apply { gravity = Gravity.CENTER })
+        }
+        col.addView(eqCard)
+        // controlador por canal
+        val vc = card(head("🎛️ CONTROL DE VOLUMEN AVANZADO"), text("Cada tipo de sonido por separado, con su nivel exacto.", 13f, SUB))
+        AudioBoost.streams.forEach { (st, name) ->
+            val mx = am.getStreamMaxVolume(st); val mn = if (Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(st) else 0
+            val lab = text("", 13.5f)
+            fun lt(v: Int) { lab.text = "$name   $v/$mx  (${v * 100 / maxOf(mx, 1)}%)" }
+            lt(am.getStreamVolume(st))
+            vc.addView(lab.apply { setPadding(0, px(8f), 0, 0) })
+            vc.addView(seek(mx - mn, am.getStreamVolume(st) - mn, GREEN) { p ->
+                runCatching { am.setStreamVolume(st, p + mn, if (st == android.media.AudioManager.STREAM_MUSIC) android.media.AudioManager.FLAG_PLAY_SOUND else 0); lt(p + mn) }
+                    .onFailure { toast("Para cambiar este canal activa el permiso de No molestar") } })
+        }
+        val mode = when (am.ringerMode) { android.media.AudioManager.RINGER_MODE_SILENT -> "Silencio"; android.media.AudioManager.RINGER_MODE_VIBRATE -> "Vibrar"; else -> "Sonido" }
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(10f), 0, 0) }
+        listOf("🔔 Sonido" to android.media.AudioManager.RINGER_MODE_NORMAL, "📳 Vibrar" to android.media.AudioManager.RINGER_MODE_VIBRATE, "🔕 Silencio" to android.media.AudioManager.RINGER_MODE_SILENT).forEach { (l, m) ->
+            modes.addView(button(l, if (am.ringerMode == m) BLUE else CARD2, Color.WHITE, true) {
+                runCatching { am.ringerMode = m; show(4) }.onFailure { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); toast("Activa Procesos para cambiar el modo") } },
+                lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) })
+        }
+        vc.addView(modes)
+        val devs = runCatching { am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).map { d -> when (d.type) {
+            android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Bocina"; android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Auricular"
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Audífonos con cable"
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth: ${d.productName}"; android.media.AudioDeviceInfo.TYPE_USB_HEADSET -> "USB: ${d.productName}"; else -> null } }.filterNotNull().distinct() }.getOrDefault(emptyList())
+        val rate = am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE) ?: "?"
+        val frames = am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: "?"
+        vc.addView(text("Modo: $mode\nSalidas: ${devs.joinToString(", ")}\nFrecuencia de salida: $rate Hz · búfer $frames muestras" +
+            "\nAudio de baja latencia: ${if (packageManager.hasSystemFeature("android.hardware.audio.low_latency")) "sí" else "no"} · Pro audio: ${if (packageManager.hasSystemFeature("android.hardware.audio.pro")) "sí" else "no"}", 12.5f, SUB).apply { setPadding(0, px(10f), 0, 0) })
+        col.addView(vc)
+        content.addView(scroll(col))
+    }
+
+    // ================================================================ ALMACENAMIENTO
+    private fun storageTab() {
+        val col = column(); backToMore(col)
+        val (total, used, free) = StorageInfo.totals(this)
+        val ring = Gauge(this); ring.set(used.toFloat() / total, "${used * 100 / total}%")
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(ring, LinearLayout.LayoutParams(px(120f), px(120f)))
+        top.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14f), 0, 0, 0)
+            addView(text("Capacidad: ${StorageInfo.gb(total)}", 16f, Color.WHITE, true))
+            addView(text("Usado: ${StorageInfo.gb(used)}", 14f, ORANGE)); addView(text("Libre: ${StorageInfo.gb(free)}", 14f, GREEN)) }, lp(0, -2, 1f))
+        col.addView(card(head("💾 ALMACENAMIENTO"), top))
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val legend = text("Calculando cuánto ocupa cada app…", 12.5f, SUB)
+        val cats = card(head("¿Qué ocupa espacio?"), bar, legend)
+        col.addView(cats)
+        val list = card(head("Apps más pesadas"))
+        col.addView(list)
+        content.addView(scroll(col))
+        if (!Sys.hasUsage(this)) { legend.text = "Activa \"Acceso al uso\" en Ajustes para ver cuánto ocupa cada app."; return }
+        thread {
+            val apps = StorageInfo.apps(this)
+            h.post {
+                if (tab != 4 || sub != 4) return@post
+                val a = apps.sumOf { it.app }; val d = apps.sumOf { it.data }; val c = apps.sumOf { it.cache }
+                val other = (used - a - d - c).coerceAtLeast(0)
+                val parts = listOf(Triple("Apps", a, BLUE), Triple("Datos de apps", d, PINK), Triple("Caché", c, ORANGE), Triple("Fotos, videos, sistema y otros", other, GREEN))
+                parts.forEach { (_, v, col2) -> bar.addView(View(this).apply { background = round(col2, 4f) }, lp(0, px(18f), maxOf(v.toFloat(), 1f)).apply { marginEnd = px(2f) }) }
+                legend.text = parts.joinToString("\n") { (n, v, _) -> "● $n: ${StorageInfo.gb(v)}" }
+                legend.setTextColor(Color.WHITE); legend.setPadding(0, px(8f), 0, 0)
+                apps.take(25).forEach { s ->
+                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, px(6f))
+                        setOnClickListener { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${s.pkg}"))) } }
+                    r.addView(ImageView(this).apply { setImageDrawable(icon(s.pkg)) }, LinearLayout.LayoutParams(px(36f), px(36f)))
+                    r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10f), 0, 0, 0)
+                        addView(text(label(s.pkg), 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                        addView(text("App ${StorageInfo.gb(s.app)} · datos ${StorageInfo.gb(s.data)} · caché ${StorageInfo.gb(s.cache)}", 11.5f, SUB)) }, lp(0, -2, 1f))
+                    r.addView(text(StorageInfo.gb(s.total), 14f, BLUE, true))
+                    list.addView(r)
+                }
+                list.addView(text("Toca una app para abrir su información y borrar caché o datos.", 12f, SUB).apply { setPadding(0, px(6f), 0, 0) })
+            }
+        }
+    }
+
+    // ================================================================ TIEMPO DE USO
+    private fun usageTab() {
+        val col = column(); backToMore(col)
+        val big = text("…", 40f, Color.WHITE, true).apply { typeface = title }
+        val subt = text("", 13f, SUB)
+        col.addView(card(head("⏱️ TIEMPO DE PANTALLA HOY"), big, subt))
+        val chart = WeekBars(this)
+        col.addView(card(head("Últimos 7 días"), chart.apply { layoutParams = lp(-1, px(150f)) }))
+        val list = card(head("Por app (hoy)"))
+        col.addView(list)
+        content.addView(scroll(col))
+        if (!Sys.hasUsage(this)) { big.text = "—"; subt.text = "Activa \"Acceso al uso\" en Ajustes."; return }
+        thread {
+            val today = ScreenTime.today(this); val week = ScreenTime.week(this); val unl = ScreenTime.unlocks(this)
+            h.post {
+                if (tab != 4 || sub != 5) return@post
+                val tot = today.sumOf { it.second }
+                big.text = dur(tot)
+                val avg = week.dropLast(1).filter { it.total > 0 }.map { it.total }.average().let { if (it.isNaN()) 0L else it.toLong() }
+                subt.text = "Desbloqueos hoy: $unl" + if (avg > 0) " · promedio diario: ${dur(avg)}" else ""
+                chart.set(week)
+                val mx = today.firstOrNull()?.second ?: 1L
+                today.take(30).forEach { (p, t) ->
+                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, px(6f)) }
+                    r.addView(ImageView(this).apply { setImageDrawable(icon(p)) }, LinearLayout.LayoutParams(px(34f), px(34f)))
+                    val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10f), 0, px(8f), 0) }
+                    mid.addView(text(label(p), 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    val track = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(0x22FFFFFF, 4f) }
+                    track.addView(View(this).apply { background = grad(BLUE, PINK, 4f) }, lp(0, px(6f), t.toFloat()))
+                    track.addView(View(this), lp(0, px(6f), (mx - t).toFloat().coerceAtLeast(0.0001f)))
+                    mid.addView(track, lp(-1, px(6f)).apply { topMargin = px(4f) })
+                    r.addView(mid, lp(0, -2, 1f)); r.addView(text(dur(t), 13f, BLUE, true))
+                    list.addView(r)
+                }
+                if (today.isEmpty()) list.addView(text("Sin datos todavía.", 13f, SUB))
+            }
+        }
+    }
+
+    // ================================================================ PRUEBA DE VIDEO
+    private fun videoTab() {
+        val col = column(); backToMore(col)
+        val hz = (if (Build.VERSION.SDK_INT >= 30) display?.refreshRate else @Suppress("DEPRECATION") windowManager.defaultDisplay.refreshRate) ?: 60f
+        val modes = runCatching { (if (Build.VERSION.SDK_INT >= 30) display!! else @Suppress("DEPRECATION") windowManager.defaultDisplay).supportedModes.map { it.refreshRate.toInt() }.distinct().sorted() }.getOrDefault(emptyList())
+        val hdr = runCatching { (if (Build.VERSION.SDK_INT >= 30) display!! else @Suppress("DEPRECATION") windowManager.defaultDisplay).hdrCapabilities.supportedHdrTypes.map { when (it) { 1 -> "Dolby Vision"; 2 -> "HDR10"; 3 -> "HLG"; 4 -> "HDR10+"; else -> "?" } } }.getOrDefault(emptyList())
+        val dm = resources.displayMetrics
+        // prueba de fluidez
+        val stage = FluidTest(this)
+        val res = text("Toca INICIAR: se dibujan cientos de partículas durante 8 s y se mide cuántos cuadros por segundo logra tu pantalla.", 13f, SUB)
+        lateinit var go: TextView
+        go = button("▶  INICIAR PRUEBA", GREEN) {
+            go.isEnabled = false; go.text = "Probando…"; res.text = "Midiendo…"
+            stage.run(hz) { fps, drops, jank ->
+                go.isEnabled = true; go.text = "▶  REPETIR"
+                val pct = (fps / hz * 100).toInt().coerceAtMost(100)
+                val (w, c) = when { pct >= 95 -> "Súper fluido" to GREEN; pct >= 80 -> "Fluido" to BLUE; pct >= 60 -> "Aceptable" to ORANGE; else -> "Se traba" to RED }
+                res.text = "$w — ${"%.1f".format(fps)} FPS de ${hz.toInt()} Hz posibles ($pct%)\nCuadros perdidos: $drops · tirones fuertes: $jank"
+                res.setTextColor(c)
+            }
+        }
+        col.addView(card(head("🎬 PRUEBA DE FLUIDEZ"), stage.apply { layoutParams = lp(-1, px(220f)).apply { setMargins(0, px(8f), 0, px(8f)) } }, res, go.apply { layoutParams = lp().apply { topMargin = px(10f) } }))
+        // pantalla
+        col.addView(card(head("📺 TU PANTALLA"), text("Resolución: ${dm.widthPixels} × ${dm.heightPixels} · ${dm.densityDpi} dpi\nFrecuencia actual: ${hz.toInt()} Hz" +
+            (if (modes.size > 1) "\nModos disponibles: ${modes.joinToString(" / ")} Hz" else "") +
+            "\nHDR: ${if (hdr.isEmpty()) "no" else hdr.joinToString(", ")}", 13.5f)))
+        // códecs
+        val cc = card(head("🎞️ ¿QUÉ VIDEO PUEDE REPRODUCIR?"), text("Formatos que tu procesador decodifica (por hardware = sin gastar mucha batería).", 12.5f, SUB))
+        thread {
+            val cs = runCatching { VideoInfo.codecs() }.getOrDefault(emptyList())
+            h.post {
+                if (tab != 4 || sub != 6) return@post
+                cs.forEach { c ->
+                    val q = when { c.fps4k != null -> "4K hasta ${c.fps4k.toInt()} fps"; c.fps1080 != null -> "1080p hasta ${c.fps1080.toInt()} fps"; else -> "hasta ${c.maxW}×${c.maxH}" }
+                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7f), 0, px(7f)) }
+                    r.addView(text(if (c.hw) "✅" else "⚠️", 18f), lp(px(34f), -2))
+                    r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+                        addView(text(c.name, 14.5f, Color.WHITE, true)); addView(text("$q · ${if (c.hw) "por hardware" else "por software"}${if (c.hdr) " · HDR" else ""}", 12f, SUB)) }, lp(0, -2, 1f))
+                    cc.addView(r)
+                }
+                val yt = cs.filter { it.hw }.map { it.name }
+                cc.addView(text("YouTube/Netflix: " + when { yt.any { it.startsWith("AV1") } -> "reproduce la mejor calidad con AV1."; yt.any { it.startsWith("VP9") } -> "usa VP9, bien para 1080p."; else -> "usa H.264, calidad estándar." }, 12.5f, BLUE).apply { setPadding(0, px(6f), 0, 0) })
+            }
+        }
+        col.addView(cc)
         content.addView(scroll(col))
     }
 
@@ -848,6 +1076,82 @@ class HealthRing(ctx: Context) : View(ctx) {
         t.textSize = R * 0.55f; t.color = Color.WHITE; c.drawText(big, cx, cy + R * 0.16f, t)
         t.textSize = R * 0.15f; t.color = color; t.letterSpacing = 0.15f; c.drawText(small, cx, cy + R * 0.45f, t); t.letterSpacing = 0f
         postInvalidateOnAnimation()
+    }
+}
+
+/** Barras de los últimos 7 días. */
+class WeekBars(ctx: Context) : View(ctx) {
+    private var days: List<ScreenTime.Day> = emptyList()
+    private var anim = 0f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SUB; textAlign = Paint.Align.CENTER }
+    private val names = arrayOf("D", "L", "M", "M", "J", "V", "S")
+    fun set(d: List<ScreenTime.Day>) { days = d; anim = 0f; invalidate() }
+    override fun onDraw(c: Canvas) {
+        if (days.isEmpty()) return
+        anim = (anim + 0.06f).coerceAtMost(1f)
+        val w = width.toFloat(); val h = height.toFloat(); val bw = w / days.size; val mx = days.maxOf { it.total }.coerceAtLeast(1L)
+        t.textSize = h * 0.11f
+        days.forEachIndexed { i, d ->
+            val bh = (h * 0.68f) * d.total / mx * anim
+            val x = i * bw + bw * 0.22f; val r = RectF(x, h * 0.78f - bh, x + bw * 0.56f, h * 0.78f)
+            p.shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, if (i == days.size - 1) PINK else BLUE, 0x3322D3FF, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, bw * 0.12f, bw * 0.12f, p)
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = d.start }
+            t.color = if (i == days.size - 1) Color.WHITE else SUB
+            c.drawText(names[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1], i * bw + bw / 2, h * 0.93f, t)
+            val hrs = d.total / 3_600_000f
+            if (d.total > 0) c.drawText(if (hrs >= 1) "%.1fh".format(hrs) else "${d.total / 60000}m", i * bw + bw / 2, r.top - h * 0.03f, t)
+        }
+        if (anim < 1f) postInvalidateOnAnimation()
+    }
+}
+
+/** Prueba de fluidez: muchas partículas animadas; mide FPS con Choreographer. */
+class FluidTest(ctx: Context) : View(ctx) {
+    private val n = 700
+    private val pts = Array(n) { floatArrayOf(Math.random().toFloat(), Math.random().toFloat(), (Math.random().toFloat() - 0.5f) * 0.01f, (Math.random().toFloat() - 0.5f) * 0.01f, Math.random().toFloat()) }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var running = false
+    private var fpsNow = 0f
+    private var t0 = 0L
+    private var last = 0L
+    private var frames = 0
+    private var drops = 0
+    private var jank = 0
+    private var hz = 60f
+    private var done: ((Float, Int, Int) -> Unit)? = null
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+    private val cb = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(ns: Long) {
+            if (!running) return
+            if (last != 0L) {
+                val dt = (ns - last) / 1e6f; val frame = 1000f / hz
+                if (dt > frame * 1.5f) drops += (dt / frame).toInt() - 1
+                if (dt > 50f) jank++
+                fpsNow = fpsNow * 0.9f + (1000f / dt) * 0.1f
+            }
+            last = ns; frames++
+            if ((ns - t0) / 1e9 >= 8.0) { running = false; val fps = frames / ((ns - t0) / 1e9f); invalidate(); done?.invoke(fps, drops, jank); return }
+            invalidate(); android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+    fun run(refresh: Float, onDone: (Float, Int, Int) -> Unit) {
+        hz = refresh; done = onDone; frames = 0; drops = 0; jank = 0; last = 0L; fpsNow = refresh
+        t0 = System.nanoTime(); running = true
+        android.view.Choreographer.getInstance().postFrameCallback(cb)
+    }
+    override fun onDetachedFromWindow() { running = false; super.onDetachedFromWindow() }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        p.shader = null; p.color = 0xFF050914.toInt(); c.drawRoundRect(0f, 0f, w, h, 30f, 30f, p)
+        for (q in pts) {
+            if (running) { q[0] += q[2]; q[1] += q[3]; if (q[0] < 0 || q[0] > 1) q[2] = -q[2]; if (q[1] < 0 || q[1] > 1) q[3] = -q[3] }
+            p.color = Color.HSVToColor(200, floatArrayOf(180f + q[4] * 140f, 0.8f, 1f))
+            c.drawCircle(q[0] * w, q[1] * h, 3f + q[4] * 6f, p)
+        }
+        txt.textSize = h * 0.2f
+        c.drawText(if (running) "${fpsNow.toInt()} FPS" else if (frames > 0) "LISTO" else "${hz.toInt()} Hz", w / 2, h / 2 + h * 0.07f, txt)
     }
 }
 
