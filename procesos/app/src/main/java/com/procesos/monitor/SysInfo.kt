@@ -207,7 +207,8 @@ object SysInfo {
         return out
     }
 
-    fun network(ctx: Context): List<Pair<String, String>> {
+    fun network(ctx: Context): List<Pair<String, String>> = runCatching { networkInner(ctx) }.getOrDefault(listOf("Red" to "No se pudo leer"))
+    private fun networkInner(ctx: Context): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)

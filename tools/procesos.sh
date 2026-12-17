@@ -21,5 +21,9 @@ adb shell input swipe 540 1800 540 500 400; shot 3_sistema2 2
 adb shell input swipe 540 1800 540 500 400; shot 4_sistema3 2
 adb shell input swipe 540 1800 540 500 400; shot 5_sistema4 2
 adb shell input swipe 540 1800 540 500 400; shot 6_sistema5 2
+adb shell am start -n $PKG/.SpeedActivity; sleep 3
+adb shell uiautomator dump /sdcard/ui2.xml >/dev/null; adb pull /sdcard/ui2.xml shots/ui2.xml
+X=$(grep -o 'text="INICIAR"[^>]*bounds="\[[0-9]*,[0-9]*\]' shots/ui2.xml | grep -o '\[[0-9]*,[0-9]*\]' | head -1 | tr -d '[]' | tr ',' ' ')
+set -- $X; adb shell input tap $(( $1 + 100 )) $(( $2 + 30 )); shot 7_speed_corriendo 6; shot 8_speed_final 18
 adb logcat -d | grep -iE "FATAL|AndroidRuntime: (java|Caused)" | tail -30 > shots/log.txt
 ls -la shots

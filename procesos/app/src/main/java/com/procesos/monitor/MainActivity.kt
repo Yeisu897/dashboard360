@@ -144,6 +144,8 @@ class MainActivity : Activity() {
         ramInfo.addView(button("🧹 Liberar RAM", GREEN) { cleanAll() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(10f) } })
         ramRow.addView(ramInfo, lp(0, -2, 1f))
         col.addView(card(ramRow))
+        col.addView(card(text("🌐 Prueba de velocidad de Internet", 17f, bold = true), text("Ping, bajada y subida, y a qué red equivale: 2G, 3G, 4G, 5G o 6G.", 14f, SUB),
+            button("Probar mi Internet", BLUE, Color.BLACK, true) { startActivity(Intent(this, SpeedActivity::class.java)) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
         cpuBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(card(text("Procesador", 17f, bold = true), cpuBox))
         batTxt = text("", 14f, SUB); stoTxt = text("", 14f, SUB); upTxt = text("", 14f, SUB)
@@ -242,7 +244,7 @@ class MainActivity : Activity() {
             h.post { g?.let { listOf("GPU" to it.renderer, "Fabricante" to it.vendor, "OpenGL ES" to it.gl.removePrefix("OpenGL ES "), "Extensiones" to "${it.exts}", "Vulkan" to vk).forEach { (k, v) -> gpuCard.addView(kv(k, v)) } } }
         }
         col.addView(section("Pantalla", SysInfo.display(this)))
-        col.addView(section("Red", SysInfo.network(this)))
+        col.addView(section("Red", SysInfo.network(this)).apply { addView(button("🌐 Prueba de velocidad", BLUE, Color.BLACK, true) { startActivity(Intent(this@MainActivity, SpeedActivity::class.java)) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }) })
         col.addView(section("Dispositivo", SysInfo.device()))
         val cams = SysInfo.cameras(this)
         if (cams.isNotEmpty()) col.addView(section("Cámaras", cams))
