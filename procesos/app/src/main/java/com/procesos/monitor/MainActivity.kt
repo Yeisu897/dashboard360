@@ -1110,7 +1110,7 @@ class MainActivity : Activity() {
         }
         val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
         if (Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled) wc.addView(button("Prende la ubicación (GPS) para escanear", ORANGE, Color.BLACK, true) { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.apply { layoutParams = lp().apply { topMargin = px(8f) } })
-        val (gen, band, link) = runCatching { SysInfo.wifiGen(this) }.getOrDefault(Triple("", "", 0))
+        val (gen, band, link) = runCatching { SysInfo.wifiGen(this) }.getOrNull() ?: Triple("", "", 0)
         if (gen.isNotEmpty()) wc.addView(text("Tu conexión: $gen · $band · $link Mbps", 14f, GREEN, true).apply { setPadding(0, px(8f), 0, 0) })
         val chart = WifiChart(this).apply { band5 = this@MainActivity.band5 }
         wc.addView(chipRow(listOf("2.4 GHz", "5 GHz"), if (band5) 1 else 0) { band5 = it == 1; show(4) })

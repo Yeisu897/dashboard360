@@ -48,9 +48,15 @@ object Pad {
     fun save(ctx: Context, pkg: String, l: List<PadItem>) = p(ctx).edit().putString("map_$pkg", JSONArray().apply { l.forEach { put(it.json()) } }.toString()).apply()
     fun mappedGames(ctx: Context) = p(ctx).all.keys.filter { it.startsWith("map_") }.map { it.removePrefix("map_") }.filter { load(ctx, it).isNotEmpty() }
 
-    fun controllers(): List<String> = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }.filter { d ->
-        (d.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (d.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-    }.map { it.name }.distinct()
+    fun controllers(): List<String> {
+        val out = ArrayList<String>()
+        for (id in InputDevice.getDeviceIds()) {
+            val d: InputDevice = InputDevice.getDevice(id) ?: continue
+            val src = d.sources
+            if ((src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) out.add(d.name)
+        }
+        return out.distinct()
+    }
 
     fun label(key: Int) = when (key) {
         KeyEvent.KEYCODE_BUTTON_A -> "A"; KeyEvent.KEYCODE_BUTTON_B -> "B"; KeyEvent.KEYCODE_BUTTON_X -> "X"; KeyEvent.KEYCODE_BUTTON_Y -> "Y"
