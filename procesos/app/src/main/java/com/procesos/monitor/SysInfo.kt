@@ -223,7 +223,8 @@ object SysInfo {
         runCatching {
             @Suppress("DEPRECATION") val wi = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
             if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && wi != null) {
-                out.add("Wi-Fi" to "${wi.linkSpeed} Mbps · señal ${wi.rssi} dBm · ${if (wi.frequency > 4900) "5 GHz" else "2.4 GHz"}")
+                val g = wifiGen(ctx)
+                out.add("Wi-Fi" to "${g?.first ?: "Wi-Fi"} · ${g?.second ?: ""} · enlace ${wi.linkSpeed} Mbps · señal ${wi.rssi} dBm")
             }
         }
         runCatching {
@@ -232,6 +233,25 @@ object SysInfo {
         }
         return out
     }
+
+    /** Generación del Wi-Fi conectado: (nombre, banda, velocidad del enlace Mbps). Null si no hay Wi-Fi. */
+    fun wifiGen(ctx: Context): Triple<String, String, Int>? = runCatching {
+        @Suppress("DEPRECATION") val wi = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo ?: return null
+        if (wi.networkId == -1 && wi.linkSpeed <= 0) return null
+        val f = wi.frequency
+        val band = when { f >= 5925 -> "6 GHz"; f >= 4900 -> "5 GHz"; f > 0 -> "2.4 GHz"; else -> "—" }
+        val std = if (Build.VERSION.SDK_INT >= 30) wi.wifiStandard else 0
+        val name = when (std) {
+            8 -> "Wi-Fi 7"
+            6 -> if (f >= 5925) "Wi-Fi 6E" else "Wi-Fi 6"
+            5 -> "Wi-Fi 5"
+            4 -> "Wi-Fi 4"
+            7 -> "WiGig (802.11ad)"
+            1 -> "Wi-Fi antiguo (a/b/g)"
+            else -> "Wi-Fi"
+        }
+        Triple(name, band, maxOf(wi.linkSpeed, if (Build.VERSION.SDK_INT >= 29) wi.rxLinkSpeedMbps else 0))
+    }.getOrNull()
 
     fun cameras(ctx: Context): List<Pair<String, String>> = runCatching {
         val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager

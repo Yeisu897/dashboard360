@@ -144,7 +144,7 @@ class MainActivity : Activity() {
         ramInfo.addView(button("🧹 Liberar RAM", GREEN) { cleanAll() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(10f) } })
         ramRow.addView(ramInfo, lp(0, -2, 1f))
         col.addView(card(ramRow))
-        col.addView(card(text("🌐 Prueba de velocidad de Internet", 17f, bold = true), text("Ping, bajada y subida, y a qué red equivale: 2G, 3G, 4G, 5G o 6G.", 14f, SUB),
+        col.addView(card(text("🌐 Prueba de velocidad de Internet", 17f, bold = true), text("Ping, bajada y subida. Te dice tu versión de Wi-Fi (4, 5, 6, 6E o 7) o si estás en 2G, 3G, 4G o 5G.", 14f, SUB),
             button("Probar mi Internet", BLUE, Color.BLACK, true) { startActivity(Intent(this, SpeedActivity::class.java)) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
         cpuBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(card(text("Procesador", 17f, bold = true), cpuBox))

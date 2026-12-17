@@ -112,7 +112,7 @@ class SpeedActivity : Activity() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "Sin conexión a Internet"
         when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Conectado por Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> SysInfo.wifiGen(this)?.let { "Conectado por ${it.first} · banda ${it.second} · enlace ${it.third} Mbps" } ?: "Conectado por Wi-Fi"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles · " + cellGen()
             else -> "Conectado"
         }
@@ -173,7 +173,7 @@ class SpeedActivity : Activity() {
             val up = if (running.get()) measure(false, if (cell) 30_000_000L else 150_000_000L) else 0.0
             ui {
                 upT.text = fmt(up); meter.set(down, "↓ ${fmt(down)} Mbps")
-                phase.text = "Listo · equivale a ${genFor(down)}"
+                phase.text = if (onWifi) "Listo · ${fmt(down)} Mbps por Wi-Fi" else "Listo · equivale a ${genFor(down)}"
                 save(ping, down, up); drawHistory(); finishRun()
             }
         }
@@ -229,30 +229,52 @@ class SpeedActivity : Activity() {
 
     // ---------------------------------------------------------------- comparación 2G–6G
     private data class Gen(val name: String, val range: String, val lo: Double, val hi: Double, val note: String, val color: Int)
-    private val gens = listOf(
+    private val cellGens = listOf(
         Gen("2G", "0.05 – 0.3 Mbps", 0.0, 0.3, "Llamadas, SMS y mensajes de texto", 0xFF8E8E93.toInt()),
         Gen("3G", "0.3 – 10 Mbps", 0.3, 10.0, "Redes sociales, música, video en baja calidad", 0xFFFFA43D.toInt()),
         Gen("4G", "10 – 150 Mbps", 10.0, 150.0, "Video HD, videollamadas, juegos en línea", 0xFF3DDC84.toInt()),
-        Gen("5G", "150 – 2,000 Mbps", 150.0, 2000.0, "Video 4K, descargas de juegos en segundos", 0xFF5AA9FF.toInt()),
-        Gen("6G", "hasta ~1,000,000 Mbps (teórico)", 2000.0, 1e9, "Aún no existe en celulares: se espera alrededor de 2030", 0xFFB37CFF.toInt())
+        Gen("5G", "150 – 2,000 Mbps", 150.0, 1e9, "Video 4K, descargas de juegos en segundos", 0xFF5AA9FF.toInt())
     )
-    private fun genFor(m: Double) = gens.firstOrNull { m < it.hi }?.name ?: "6G"
+    // velocidades reales típicas en un celular (no las de la caja del router)
+    private val wifiGens = listOf(
+        Gen("Wi-Fi 4", "hasta ~150 Mbps · 2009", 0.0, 150.0, "802.11n · 2.4 y 5 GHz", 0xFF8E8E93.toInt()),
+        Gen("Wi-Fi 5", "hasta ~600 Mbps · 2014", 150.0, 600.0, "802.11ac · solo 5 GHz", 0xFFFFA43D.toInt()),
+        Gen("Wi-Fi 6", "hasta ~1,200 Mbps · 2019", 600.0, 1200.0, "802.11ax · más rápido con muchos aparatos conectados", 0xFF3DDC84.toInt()),
+        Gen("Wi-Fi 6E", "hasta ~1,500 Mbps · 2021", 1200.0, 1500.0, "Wi-Fi 6 en la nueva banda de 6 GHz, con menos interferencia", 0xFF5AA9FF.toInt()),
+        Gen("Wi-Fi 7", "hasta ~3,000+ Mbps · 2024", 1500.0, 1e9, "802.11be · el más nuevo", 0xFFB37CFF.toInt())
+    )
+    private var onWifi = false
+    private val gens get() = if (onWifi) wifiGens else cellGens
+    private fun genFor(m: Double) = gens.firstOrNull { m < it.hi }?.name ?: gens.last().name
 
     private fun drawGens(m: Double) {
+        onWifi = runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }.getOrDefault(false)
         while (genBox.childCount > 1) genBox.removeViewAt(1)
-        if (m >= 0) genBox.addView(text("Tu bajada de ${fmt(m)} Mbps equivale a ${genFor(m)}", 14f, GREEN, true).apply { setPadding(0, px(4f), 0, px(6f)) })
+        (genBox.getChildAt(0) as TextView).text = if (onWifi) "Generaciones de Wi-Fi" else "¿A qué red celular equivale?"
+        val wg = if (onWifi) SysInfo.wifiGen(this) else null
+        if (onWifi) {
+            genBox.addView(text(wg?.let { "Tu Wi-Fi: ${it.first} en ${it.second} (enlace de ${it.third} Mbps)" } ?: "Tu Wi-Fi: no se pudo saber la versión", 14f, GREEN, true).apply { setPadding(0, px(4f), 0, px(2f)) })
+            if (m >= 0) {
+                val top = wifiGens.firstOrNull { it.name == wg?.first }?.hi ?: 0.0
+                val nota = if (top in 1.0..1e8 && m < top * 0.3) "Tu Wi-Fi aguanta mucho más: lo que te limita es tu plan de Internet o el módem." else if (m < 30) "Algo lenta: acércate al módem o usa la banda de 5 GHz." else "¡Buena velocidad!"
+                genBox.addView(text("Tu Internet dio ${fmt(m)} Mbps. $nota", 13.5f, SUB).apply { setPadding(0, px(2f), 0, px(6f)) })
+            }
+        } else if (m >= 0) genBox.addView(text("Tu bajada de ${fmt(m)} Mbps equivale a ${genFor(m)}", 14f, GREEN, true).apply { setPadding(0, px(4f), 0, px(6f)) })
         for (g in gens) {
-            val on = m >= 0 && genFor(m) == g.name
+            val on = if (onWifi) wg?.first == g.name else m >= 0 && genFor(m) == g.name
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(px(10f), px(10f), px(10f), px(10f))
                 background = round(if (on) 0xFF22304A.toInt() else 0x00000000, 14f)
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4f) }
             }
-            row.addView(text(g.name, 20f, g.color, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(54f), -2))
+            row.addView(text(g.name, if (onWifi) 15f else 20f, g.color, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(if (onWifi) 76f else 54f), -2))
             val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             info.addView(text(g.range, 14f, Color.WHITE, true)); info.addView(text(g.note, 12.5f, SUB))
             row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-            if (on) row.addView(text("← TÚ", 13f, GREEN, true))
+            if (on) row.addView(text(if (onWifi) "← TU WI-FI" else "← TÚ", 13f, GREEN, true))
             genBox.addView(row)
         }
     }
@@ -272,7 +294,7 @@ class SpeedActivity : Activity() {
         l.forEach { s ->
             val p = s.split("|"); if (p.size < 5) return@forEach
             val d = p[2].toDoubleOrNull() ?: 0.0
-            histBox.addView(text("${f.format(Date(p[0].toLong()))} · ${p[4]}\n↓ ${fmt(d)}  ↑ ${fmt(p[3].toDoubleOrNull() ?: 0.0)} Mbps · ping ${p[1]} ms · ${genFor(d)}", 13f, Color.WHITE).apply { setPadding(0, px(6f), 0, px(6f)) })
+            histBox.addView(text("${f.format(Date(p[0].toLong()))} · ${p[4]}\n↓ ${fmt(d)}  ↑ ${fmt(p[3].toDoubleOrNull() ?: 0.0)} Mbps · ping ${p[1]} ms", 13f, Color.WHITE).apply { setPadding(0, px(6f), 0, px(6f)) })
         }
     }
 }
