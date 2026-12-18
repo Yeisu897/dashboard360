@@ -1,0 +1,6 @@
+<resources>
+    <string name="proc_name">Procesos</string>
+    <string name="acc_label">Procesos: forzar detención</string>
+    <string name="acc_desc">Permite que Procesos presione por ti el botón "Forzar detención" en la información de las apps que elijas cerrar. Solo actúa cuando tú lo pides desde la app.</string>
+    <string name="tile_label">Liberar RAM</string>
+</resources>
