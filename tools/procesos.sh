@@ -41,6 +41,14 @@ adb shell dumpsys window windows | grep -iE "procesos|Window #" | head -30 >> sh
 adb logcat -d | grep -E "ProcesosGB|AndroidRuntime|WindowManager.*procesos" | tail -40 >> shots/info.txt
 adb shell dumpsys window windows | grep -B2 -A12 "procesos" | grep -E "Window #|mFrame|mHasSurface|isVisible|mViewVisibility|ty=|mAttrs" >> shots/info.txt
 adb shell input tap 70 690; sleep 2; shot 3_panel 1
+X=(0 396 544 688 832)
+for t in 1 2 3 4; do adb shell input tap ${X[$t]} 828; sleep 2; shot "4_panel_$t" 1; adb shell input swipe 700 1300 700 900 300; sleep 1; shot "4_panel_${t}_b" 1; done
+adb shell input tap 544 828; sleep 1; adb shell input tap 540 944; sleep 2; shot 5_mira 1
+adb shell input tap 876 600; sleep 1; adb shell input tap 608 160; sleep 2; shot 5b_toque_pasa 1
+adb shell input tap 540 1200; sleep 1; shot 5c_toque_centro 1
+adb logcat -d | grep -E "ProcesosGB|AndroidRuntime|WindowManager.*procesos" | tail -40 >> shots/info.txt
+adb shell dumpsys window windows | grep -B2 -A12 "procesos" | grep -E "Window #|mFrame|mHasSurface|isVisible|mViewVisibility|ty=|mAttrs" >> shots/info.txt
+adb shell input tap 70 690; sleep 2; shot 3_panel 1
 for t in 1 2 3 4; do
   adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.xml /tmp/u.xml >/dev/null
   case $t in 1) L="📳";; 2) L="🎯";; 3) L="🌈";; 4) L="🔊";; esac
