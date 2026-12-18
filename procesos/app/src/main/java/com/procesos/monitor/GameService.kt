@@ -117,6 +117,7 @@ class GameService : Service() {
                 h.post {
                     if (fg != null) current = fg
                     val isGame = current != null && current in games
+                    android.util.Log.d("ProcesosGB", "fg=$fg cur=$current game=$isGame n=${games.size} bar=$barOn ov=${canOverlay(this@GameService)} bub=${bubble != null}")
                     if (isGame) {
                         lastGame = now
                         if (gameNow != current) { if (gameNow != null) leaveGame(); enterGame(current!!) }

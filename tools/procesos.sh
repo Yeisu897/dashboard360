@@ -38,7 +38,7 @@ adb shell am start -n $PKG/.MainActivity --ei open 7; sleep 5; shot 1_pantalla 1
 adb shell dumpsys activity services $PKG | grep -E "ServiceRecord|isForeground" >> shots/info.txt
 adb shell am start -n com.android.settings/.Settings; sleep 8; shot 2_juego_burbuja 1
 adb shell dumpsys window windows | grep -iE "procesos|Window #" | head -30 >> shots/info.txt
-adb logcat -d | grep -iE "procesos|GameService" | tail -40 >> shots/info.txt
+adb logcat -d | grep -E "ProcesosGB|AndroidRuntime|WindowManager.*procesos" | tail -40 >> shots/info.txt
 adb shell input tap 70 690; sleep 2; shot 3_panel 1
 for t in 1 2 3 4; do
   adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.xml /tmp/u.xml >/dev/null
