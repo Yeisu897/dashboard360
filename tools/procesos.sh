@@ -29,7 +29,10 @@ cat > /tmp/procesos.xml <<'XML'
 </map>
 XML
 adb push /tmp/procesos.xml /data/local/tmp/procesos.xml
-adb shell run-as $PKG sh -c 'mkdir -p shared_prefs; cp /data/local/tmp/procesos.xml shared_prefs/procesos.xml'
+adb shell chmod 644 /data/local/tmp/procesos.xml
+adb shell run-as $PKG mkdir -p shared_prefs
+adb shell run-as $PKG cp /data/local/tmp/procesos.xml shared_prefs/procesos.xml
+adb shell "cat /data/local/tmp/procesos.xml | run-as $PKG sh -c 'cat > shared_prefs/procesos.xml'"
 adb shell run-as $PKG cat shared_prefs/procesos.xml > shots/info.txt 2>&1
 adb shell am start -n $PKG/.MainActivity --ei open 7; sleep 5; shot 1_pantalla 1; adb shell input swipe 540 1800 540 600 300; shot 1b_pantalla 2
 adb shell dumpsys activity services $PKG | grep -E "ServiceRecord|isForeground" >> shots/info.txt
