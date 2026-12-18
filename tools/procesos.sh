@@ -23,7 +23,7 @@ cat > /tmp/procesos.xml <<'XML'
     <boolean name="bar" value="true" />
     <boolean name="gamebar" value="true" />
     <boolean name="barOn" value="true" />
-    <set name="games_add"><string>com.android.settings</string></set>
+    <set name="games_add"><string>com.android.deskclock</string></set>
     <int name="bx" value="0" />
     <int name="by" value="600" />
 </map>
@@ -36,7 +36,7 @@ adb shell "cat /data/local/tmp/procesos.xml | run-as $PKG sh -c 'cat > shared_pr
 adb shell run-as $PKG cat shared_prefs/procesos.xml > shots/info.txt 2>&1
 adb shell am start -n $PKG/.MainActivity --ei open 7; sleep 5; shot 1_pantalla 1; adb shell input swipe 540 1800 540 600 300; shot 1b_pantalla 2
 adb shell dumpsys activity services $PKG | grep -E "ServiceRecord|isForeground" >> shots/info.txt
-adb shell am start -n com.android.settings/.Settings; sleep 8; shot 2_juego_burbuja 1
+adb shell monkey -p com.android.deskclock -c android.intent.category.LAUNCHER 1; sleep 8; shot 2_juego_burbuja 1
 adb shell dumpsys window windows | grep -iE "procesos|Window #" | head -30 >> shots/info.txt
 adb logcat -d | grep -E "ProcesosGB|AndroidRuntime|WindowManager.*procesos" | tail -40 >> shots/info.txt
 adb shell dumpsys window windows | grep -B2 -A12 "procesos" | grep -E "Window #|mFrame|mHasSurface|isVisible|mViewVisibility|ty=|mAttrs" >> shots/info.txt
