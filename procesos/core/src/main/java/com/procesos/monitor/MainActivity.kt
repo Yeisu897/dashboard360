@@ -37,15 +37,26 @@ import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.min
 
-private const val BG = 0xFF060A14.toInt()
-private const val CARD = 0xB3111A2E.toInt()          // cristal oscuro
-private const val CARD2 = 0x99263A5E.toInt()
+private var BG = 0xFF060A14.toInt()
+private var CARD = 0xB3111A2E.toInt()          // cristal oscuro
+private var CARD2 = 0x99263A5E.toInt()
 private var GREEN = 0xFF3DFFA8.toInt()
 private const val ORANGE = 0xFFFFB13D.toInt()
 private const val RED = 0xFFFF4D6D.toInt()
 private var BLUE = 0xFF22D3FF.toInt()
 private var PINK = 0xFFFF3DCB.toInt()
-private const val SUB = 0xFF9DB0CF.toInt()
+private var SUB = 0xFF9DB0CF.toInt()
+private var FG = Color.WHITE
+private var TRACK = 0x22FFFFFF
+private var RAD = 1f
+private var SKIN = Skin.NEON
+/** Pone los colores del estilo: el de tu consola (dentro de ConsLauncher) o el que elegiste. */
+private fun applySkin(ctx: Context) {
+    val s = Skin.current(ctx); SKIN = s
+    BG = s.bg1; CARD = s.card; CARD2 = s.card2; SUB = s.sub; FG = s.fg; GREEN = s.good; BLUE = s.accent; PINK = s.accent2; EDGE = s.edgeColor; RAD = s.radius
+    TRACK = if (s.light) 0x22000000 else 0x22FFFFFF
+    if (s === Skin.NEON) applyTheme(ctx.getSharedPreferences("procesos", Context.MODE_PRIVATE).getInt("tema", 0))
+}
 private var EDGE = 0x5522E3FF                  // borde neón de las tarjetas
 
 class Theme(val name: String, val c1: Int, val c2: Int, val c3: Int)
@@ -78,17 +89,18 @@ class MainActivity : Activity() {
     private val icons = HashMap<String, Drawable>()
     private val labels = HashMap<String, String>()
     private val dp get() = resources.displayMetrics.density
-    private val title: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    private val title: Typeface get() = SKIN.titleFace()
 
     // ---------------------------------------------------------------- pequeños ayudantes de vistas
     private fun px(v: Float) = (v * dp).toInt()
-    private fun round(color: Int, r: Float = 14f, stroke: Int = 0) = GradientDrawable().apply { setColor(color); cornerRadius = r * dp; if (stroke != 0) setStroke(px(1.2f), stroke) }
-    private fun grad(a: Int, b: Int, r: Float) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(a, b)).apply { cornerRadius = r * dp }
-    private fun text(s: String, size: Float = 15f, color: Int = Color.WHITE, bold: Boolean = false) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
+    private fun round(color: Int, r: Float = 14f, stroke: Int = 0) = GradientDrawable().apply { setColor(color); cornerRadius = r * dp * RAD; if (stroke != 0) setStroke(px(1.2f), stroke) }
+    private fun grad(a: Int, b: Int, r: Float) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(a, b)).apply { cornerRadius = r * dp * RAD }
+    private fun text(s: String, size: Float = 15f, color: Int = FG, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); typeface = Typeface.create(SKIN.bodyFace(), if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
     private fun button(s: String, color: Int = GREEN, fg: Int = Color.BLACK, small: Boolean = false, run: () -> Unit) = TextView(this).apply {
-        text = s; textSize = if (small) 13f else 15f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        text = s; textSize = if (small) 13f else 15f; typeface = Typeface.create(SKIN.bodyFace(), Typeface.BOLD); gravity = Gravity.CENTER
+        setTextColor(if (fg == Color.BLACK && Color.luminance(color) < 0.33f) Color.WHITE else if (fg == FG && Color.luminance(color) > 0.6f && !SKIN.light) Color.BLACK else fg)
         background = if (color == GREEN) grad(GREEN, BLUE, 22f) else if (color == BLUE) grad(BLUE, PINK, 22f) else round(color, 22f, if (color == CARD2) EDGE else 0)
         setPadding(px(if (small) 14f else 18f), px(if (small) 8f else 12f), px(if (small) 14f else 18f), px(if (small) 8f else 12f))
         setOnClickListener { v -> v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(70).withEndAction { v.animate().scaleX(1f).scaleY(1f).setDuration(110).start() }.start(); run() }
@@ -98,7 +110,7 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(14f), px(6f), px(14f), px(6f)) }
         v.forEach { addView(it) }
     }
-    private fun head(s: String, size: Float = 17f, color: Int = Color.WHITE, bold: Boolean = true) = text(s, size, color, bold).apply { typeface = title; letterSpacing = 0.04f }
+    private fun head(s: String, size: Float = 17f, color: Int = FG, bold: Boolean = true) = text(s, size, color, bold).apply { typeface = title; letterSpacing = 0.04f }
     private fun lp(w: Int = -1, h: Int = -2, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private fun label(pkg: String) = labels[pkg] ?: runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg).also { labels[pkg] = it }
@@ -107,24 +119,25 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- pantalla
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyTheme(getSharedPreferences("procesos", MODE_PRIVATE).getInt("tema", 0))
+        applySkin(this); skinId = SKIN.id
         prefs = Prefs(this)
-        window.statusBarColor = BG; window.navigationBarColor = 0xFF070C18.toInt()
+        window.statusBarColor = BG; window.navigationBarColor = SKIN.navColor or 0xFF000000.toInt()
+        @Suppress("DEPRECATION") if (SKIN.light) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         rootFrame = FrameLayout(this).apply { setBackgroundColor(BG) }
-        rootFrame.addView(SpaceBg(this), FrameLayout.LayoutParams(-1, -1))
+        rootFrame.addView(SkinBg(this, SKIN), FrameLayout.LayoutParams(-1, -1))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
         val headRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(px(18f), px(12f), px(12f), px(4f)) }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(text("PROCESOS", 26f, bold = true).apply { typeface = title; letterSpacing = 0.12f
+        titles.addView(text(SKIN.title, 26f, bold = true).apply { typeface = title; letterSpacing = if (SKIN.upper) 0.12f else 0f
             paint.shader = android.graphics.LinearGradient(0f, 0f, 400f, 0f, BLUE, PINK, android.graphics.Shader.TileMode.CLAMP) })
-        titles.addView(text("Optimizador y Game Boost", 12.5f, SUB))
+        titles.addView(text(SKIN.subtitle, 12.5f, SUB))
         headRow.addView(titles, lp(0, -2, 1f))
-        headRow.addView(button("⟳", CARD2, Color.WHITE) { show(tab) })
+        headRow.addView(button("⟳", CARD2, FG) { show(tab) })
         root.addView(headRow)
         content = FrameLayout(this)
         root.addView(content, lp(-1, 0, 1f))
         // barra de abajo con íconos
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(8f), px(6f), px(8f), px(8f)); background = round(0xE6080E1C.toInt(), 0f) }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(8f), px(6f), px(8f), px(8f)); background = round(SKIN.navColor, 0f) }
         listOf("🏠" to "Inicio", "🎮" to "Juegos", "📱" to "Apps", "📊" to "Sistema", "☰" to "Más").forEachIndexed { i, (ic, s) ->
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, px(6f), 0, px(6f)); setOnClickListener { if (i == 4) sub = 0; show(i) } }
             t.addView(text(ic, 19f).apply { gravity = Gravity.CENTER })
@@ -143,7 +156,9 @@ class MainActivity : Activity() {
         intent?.getIntExtra("open", -1)?.let { if (it >= 0) { sub = it; show(4) } }
     }
 
+    private var skinId = ""
     override fun onResume() { super.onResume(); resumed = true
+        if (Skin.current(this).id != skinId) { recreate(); return }
         if (Shell.shizukuGranted() && !Tune.canWriteSecure(this)) thread { Shell.run("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS") }
         when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
     override fun onPause() { super.onPause(); resumed = false }
@@ -222,7 +237,7 @@ class MainActivity : Activity() {
         // accesos rápidos
         fun tile(ic: String, t: String, d: String, c1: Int, run: () -> Unit) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = round(CARD, 22f, (c1 and 0x00FFFFFF) or 0x66000000); setPadding(px(14f), px(14f), px(14f), px(14f))
-            addView(text(ic, 26f)); addView(text(t, 15f, Color.WHITE, true).apply { typeface = title; setPadding(0, px(6f), 0, 0) }); addView(text(d, 12f, SUB))
+            addView(text(ic, 26f)); addView(text(t, 15f, FG, true).apply { typeface = title; setPadding(0, px(6f), 0, 0) }); addView(text(d, 12f, SUB))
             setOnClickListener { run() }
         }
         val g1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10f), px(10f), px(10f), 0) }
@@ -336,7 +351,7 @@ class MainActivity : Activity() {
                         val cell = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = round(0x66101828, 20f, 0x44FF3DCB); setPadding(px(6f), px(12f), px(6f), px(10f))
                             addView(android.widget.ImageView(this@MainActivity).apply { setImageDrawable(g.icon) }, LinearLayout.LayoutParams(px(56f), px(56f)))
-                            addView(text(g.label, 12.5f, Color.WHITE, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, px(6f), 0, 0) })
+                            addView(text(g.label, 12.5f, FG, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, px(6f), 0, 0) })
                             addView(text("⚡ BOOST", 11f, PINK, true).apply { gravity = Gravity.CENTER })
                             setOnClickListener { boostAndPlay(g) }
                             setOnLongClickListener {
@@ -350,7 +365,7 @@ class MainActivity : Activity() {
                     repeat(3 - rowG.size) { r.addView(View(this), lp(0, 1, 1f).apply { setMargins(px(4f), 0, px(4f), 0) }) }
                     listCard.addView(r)
                 }
-                listCard.addView(button("+ Agregar juego", CARD2, Color.WHITE, true) { addGame() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(10f) } })
+                listCard.addView(button("+ Agregar juego", CARD2, FG, true) { addGame() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(10f) } })
             }
         }
     }
@@ -374,7 +389,7 @@ class MainActivity : Activity() {
         val ov = FrameLayout(this).apply { setBackgroundColor(0xEE040810.toInt()); isClickable = true }
         val ring = HealthRing(this)
         ov.addView(ring, FrameLayout.LayoutParams(-1, px(300f), Gravity.CENTER))
-        val msg = text("Preparando ${g.label}…", 16f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+        val msg = text("Preparando ${g.label}…", 16f, FG, true).apply { gravity = Gravity.CENTER }
         ov.addView(msg, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = px(120f) })
         rootFrame.addView(ov, FrameLayout.LayoutParams(-1, -1))
         ov.alpha = 0f; ov.animate().alpha(1f).setDuration(200).start()
@@ -398,7 +413,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(CARD, 22f, EDGE); setPadding(px(16f), px(16f), px(16f), px(16f))
             layoutParams = lp().apply { setMargins(px(14f), px(6f), px(14f), px(6f)) }
             addView(text(ic, 28f), lp(px(52f), -2))
-            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text(t, 16f, Color.WHITE, true).apply { typeface = title }); addView(text(d, 12.5f, SUB)) }, lp(0, -2, 1f))
+            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text(t, 16f, FG, true).apply { typeface = title }); addView(text(d, 12.5f, SUB)) }, lp(0, -2, 1f))
             addView(text("›", 26f, BLUE, true))
             setOnClickListener { run() }
         }
@@ -456,7 +471,7 @@ class MainActivity : Activity() {
             if (p > 0 && !GameService.running) runCatching { GameService.start(this) } })
         val presetsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
         listOf("Apagado" to 0, "+25%" to 25, "+50%" to 50, "Máximo" to 100).forEach { (l, v) ->
-            presetsRow.addView(button(l, CARD2, Color.WHITE, true) { AudioBoost.setGain(this, v); if (v > 0 && !GameService.running) runCatching { GameService.start(this) }; show(4) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) })
+            presetsRow.addView(button(l, CARD2, FG, true) { AudioBoost.setGain(this, v); if (v > 0 && !GameService.running) runCatching { GameService.start(this) }; show(4) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) })
         }
         amp.addView(presetsRow)
         amp.addView(text("⚠️ Arriba de +50% el sonido puede distorsionar y forzar la bocina. Úsalo con volumen moderado y no por horas con audífonos.", 12f, ORANGE).apply { setPadding(0, px(8f), 0, 0) })
@@ -473,15 +488,15 @@ class MainActivity : Activity() {
             val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
             val es = mapOf("Normal" to "Normal", "Classical" to "Clásica", "Dance" to "Dance", "Flat" to "Plano", "Folk" to "Folk", "Heavy Metal" to "Metal", "Hip Hop" to "Hip Hop", "Jazz" to "Jazz", "Pop" to "Pop", "Rock" to "Rock")
-            chips.addView(button(if (AudioBoost.eqOn(this)) "Apagar" else "Apagado", if (AudioBoost.eqOn(this)) RED else CARD2, Color.WHITE, true) { AudioBoost.eqOff(this); show(4) }.apply { layoutParams = lp(-2, -2).apply { marginEnd = px(6f) } })
+            chips.addView(button(if (AudioBoost.eqOn(this)) "Apagar" else "Apagado", if (AudioBoost.eqOn(this)) RED else CARD2, FG, true) { AudioBoost.eqOff(this); show(4) }.apply { layoutParams = lp(-2, -2).apply { marginEnd = px(6f) } })
             AudioBoost.presets().forEachIndexed { i, nm ->
                 val on = AudioBoost.eqOn(this) && AudioBoost.preset(this) == i
-                chips.addView(button(es[nm] ?: nm, if (on) BLUE else CARD2, Color.WHITE, true) { AudioBoost.usePreset(this, i); if (!GameService.running) runCatching { GameService.start(this) }; show(4) }.apply { layoutParams = lp(-2, -2).apply { marginEnd = px(6f) } })
+                chips.addView(button(es[nm] ?: nm, if (on) BLUE else CARD2, FG, true) { AudioBoost.usePreset(this, i); if (!GameService.running) runCatching { GameService.start(this) }; show(4) }.apply { layoutParams = lp(-2, -2).apply { marginEnd = px(6f) } })
             }
             eqCard.addView(hs)
             for (b in 0 until n) {
                 val f = freqs[b] / 1000
-                val lab = text("", 13f, Color.WHITE)
+                val lab = text("", 13f, FG)
                 fun lt(m: Int) { lab.text = "${if (f >= 1000) "${f / 1000} kHz" else "$f Hz"}   ${if (m >= 0) "+" else ""}${"%.1f".format(m / 100f)} dB" }
                 lt(lv[b])
                 eqCard.addView(lab.apply { setPadding(0, px(8f), 0, 0) })
@@ -506,7 +521,7 @@ class MainActivity : Activity() {
         val mode = when (am.ringerMode) { android.media.AudioManager.RINGER_MODE_SILENT -> "Silencio"; android.media.AudioManager.RINGER_MODE_VIBRATE -> "Vibrar"; else -> "Sonido" }
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(10f), 0, 0) }
         listOf("🔔 Sonido" to android.media.AudioManager.RINGER_MODE_NORMAL, "📳 Vibrar" to android.media.AudioManager.RINGER_MODE_VIBRATE, "🔕 Silencio" to android.media.AudioManager.RINGER_MODE_SILENT).forEach { (l, m) ->
-            modes.addView(button(l, if (am.ringerMode == m) BLUE else CARD2, Color.WHITE, true) {
+            modes.addView(button(l, if (am.ringerMode == m) BLUE else CARD2, FG, true) {
                 runCatching { am.ringerMode = m; show(4) }.onFailure { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); toast("Activa Procesos para cambiar el modo") } },
                 lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) })
         }
@@ -531,7 +546,7 @@ class MainActivity : Activity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(ring, LinearLayout.LayoutParams(px(120f), px(120f)))
         top.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14f), 0, 0, 0)
-            addView(text("Capacidad: ${StorageInfo.gb(total)}", 16f, Color.WHITE, true))
+            addView(text("Capacidad: ${StorageInfo.gb(total)}", 16f, FG, true))
             addView(text("Usado: ${StorageInfo.gb(used)}", 14f, ORANGE)); addView(text("Libre: ${StorageInfo.gb(free)}", 14f, GREEN)) }, lp(0, -2, 1f))
         col.addView(card(head("💾 ALMACENAMIENTO"), top))
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -551,13 +566,13 @@ class MainActivity : Activity() {
                 val parts = listOf(Triple("Apps", a, BLUE), Triple("Datos de apps", d, PINK), Triple("Caché", c, ORANGE), Triple("Fotos, videos, sistema y otros", other, GREEN))
                 parts.forEach { (_, v, col2) -> bar.addView(View(this).apply { background = round(col2, 4f) }, lp(0, px(18f), maxOf(v.toFloat(), 1f)).apply { marginEnd = px(2f) }) }
                 legend.text = parts.joinToString("\n") { (n, v, _) -> "● $n: ${StorageInfo.gb(v)}" }
-                legend.setTextColor(Color.WHITE); legend.setPadding(0, px(8f), 0, 0)
+                legend.setTextColor(FG); legend.setPadding(0, px(8f), 0, 0)
                 apps.take(25).forEach { s ->
                     val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, px(6f))
                         setOnClickListener { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${s.pkg}"))) } }
                     r.addView(ImageView(this).apply { setImageDrawable(icon(s.pkg)) }, LinearLayout.LayoutParams(px(36f), px(36f)))
                     r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10f), 0, 0, 0)
-                        addView(text(label(s.pkg), 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                        addView(text(label(s.pkg), 14f, FG, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                         addView(text("App ${StorageInfo.gb(s.app)} · datos ${StorageInfo.gb(s.data)} · caché ${StorageInfo.gb(s.cache)}", 11.5f, SUB)) }, lp(0, -2, 1f))
                     r.addView(text(StorageInfo.gb(s.total), 14f, BLUE, true))
                     list.addView(r)
@@ -570,7 +585,7 @@ class MainActivity : Activity() {
     // ================================================================ TIEMPO DE USO
     private fun usageTab() {
         val col = column(); backToMore(col)
-        val big = text("…", 40f, Color.WHITE, true).apply { typeface = title }
+        val big = text("…", 40f, FG, true).apply { typeface = title }
         val subt = text("", 13f, SUB)
         col.addView(card(head("⏱️ TIEMPO DE PANTALLA HOY"), big, subt))
         val chart = WeekBars(this)
@@ -593,8 +608,8 @@ class MainActivity : Activity() {
                     val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, px(6f)) }
                     r.addView(ImageView(this).apply { setImageDrawable(icon(p)) }, LinearLayout.LayoutParams(px(34f), px(34f)))
                     val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10f), 0, px(8f), 0) }
-                    mid.addView(text(label(p), 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                    val track = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(0x22FFFFFF, 4f) }
+                    mid.addView(text(label(p), 14f, FG, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    val track = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(TRACK, 4f) }
                     track.addView(View(this).apply { background = grad(BLUE, PINK, 4f) }, lp(0, px(6f), t.toFloat()))
                     track.addView(View(this), lp(0, px(6f), (mx - t).toFloat().coerceAtLeast(0.0001f)))
                     mid.addView(track, lp(-1, px(6f)).apply { topMargin = px(4f) })
@@ -643,7 +658,7 @@ class MainActivity : Activity() {
                     val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7f), 0, px(7f)) }
                     r.addView(text(if (c.hw) "✅" else "⚠️", 18f), lp(px(34f), -2))
                     r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-                        addView(text(c.name, 14.5f, Color.WHITE, true)); addView(text("$q · ${if (c.hw) "por hardware" else "por software"}${if (c.hdr) " · HDR" else ""}", 12f, SUB)) }, lp(0, -2, 1f))
+                        addView(text(c.name, 14.5f, FG, true)); addView(text("$q · ${if (c.hw) "por hardware" else "por software"}${if (c.hdr) " · HDR" else ""}", 12f, SUB)) }, lp(0, -2, 1f))
                     cc.addView(r)
                 }
                 val yt = cs.filter { it.hw }.map { it.name }
@@ -672,7 +687,7 @@ class MainActivity : Activity() {
             bc.addView(lab)
             bc.addView(seek(255, cur, ORANGE) { v -> runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, 0); Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, v.coerceAtLeast(1)) }; lab.text = "Nivel: ${v * 100 / 255}%" })
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
-            r.addView(button(if (auto) "Automático: sí" else "Automático: no", if (auto) BLUE else CARD2, Color.WHITE, true) { runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, if (auto) 0 else 1) }; show(4) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
+            r.addView(button(if (auto) "Automático: sí" else "Automático: no", if (auto) BLUE else CARD2, FG, true) { runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, if (auto) 0 else 1) }; show(4) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
             r.addView(button("☀️ Máximo", ORANGE, Color.BLACK, true) { runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, 0); Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, 255) }; show(4) }, lp(0, -2, 1f))
             bc.addView(r)
         }
@@ -702,7 +717,7 @@ class MainActivity : Activity() {
             cc.addView(text("Para subir la saturación de toda la pantalla (también en juegos) sin root se usa la app gratuita Shizuku. Se configura una sola vez:", 13.5f, SUB))
             cc.addView(text("1. Instala Shizuku (botón de abajo).\n2. En tu cel: Ajustes → Acerca del teléfono → toca 7 veces \"Número de compilación\" para activar Opciones de desarrollador.\n3. Ajustes → Sistema → Opciones de desarrollador → activa \"Depuración inalámbrica\" (conectado a Wi-Fi).\n4. Abre Shizuku → \"Iniciar vía depuración inalámbrica\" → Emparejar, y escribe el código que te sale en la notificación.\n5. Regresa aquí y toca \"Conectar con Shizuku\".\n\nDespués de reiniciar el cel hay que tocar Iniciar en Shizuku otra vez.", 13f).apply { setPadding(0, px(8f), 0, px(8f)); setLineSpacing(0f, 1.15f) })
             val inst = Shell.shizukuInstalled(this)
-            cc.addView(button(if (inst) "✔ Shizuku instalado: abrir" else "⬇️ Descargar Shizuku", if (inst) CARD2 else BLUE, if (inst) Color.WHITE else Color.BLACK, true) {
+            cc.addView(button(if (inst) "✔ Shizuku instalado: abrir" else "⬇️ Descargar Shizuku", if (inst) CARD2 else BLUE, if (inst) FG else Color.BLACK, true) {
                 if (inst) packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let { startActivity(it) }
                 else runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))) } }.apply { layoutParams = lp().apply { topMargin = px(4f) } })
             cc.addView(button("🔗 Conectar con Shizuku", GREEN) {
@@ -710,7 +725,7 @@ class MainActivity : Activity() {
                 else if (!Shell.shizukuGranted()) { Shell.askShizuku(); h.postDelayed({ show(4) }, 3000) } else show(4)
             }.apply { layoutParams = lp().apply { topMargin = px(8f) } })
             cc.addView(small("Mientras tanto, tu Huawei trae su propio modo vívido:"))
-            cc.addView(button("Abrir modo de color de Huawei (elige \"Vivo\")", CARD2, Color.WHITE, true) { runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } }.apply { layoutParams = lp().apply { topMargin = px(6f) } })
+            cc.addView(button("Abrir modo de color de Huawei (elige \"Vivo\")", CARD2, FG, true) { runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } }.apply { layoutParams = lp().apply { topMargin = px(6f) } })
         }
         col.addView(cc)
         // prueba de pantalla
@@ -768,7 +783,7 @@ class MainActivity : Activity() {
         val col = column(); backToMore(col)
         val sp = bp()
         val box = FrameLayout(this).apply { background = round(0xFF000000.toInt(), 18f) }
-        val fpsT = text("", 22f, Color.WHITE, true).apply { typeface = title; setShadowLayer(6f, 0f, 0f, Color.BLACK); setPadding(px(12f), px(8f), 0, 0) }
+        val fpsT = text("", 22f, FG, true).apply { typeface = title; setShadowLayer(6f, 0f, 0f, Color.BLACK); setPadding(px(12f), px(8f), 0, 0) }
         val st = text("Dibuja un fractal 3 veces cada vez más pesado (7 s cada escena) y mide los FPS. Tarda ~21 segundos. GPU: ${SysInfo.gpu?.renderer ?: "—"}", 13f, SUB)
         val res = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         lateinit var go: TextView
@@ -805,7 +820,7 @@ class MainActivity : Activity() {
         val col = column(); backToMore(col)
         val chart = Chart(this, PINK); val tchart = Chart(this, ORANGE)
         val st = text("Pone el procesador al 100% durante 3 minutos y mide si baja su velocidad por el calor (\"throttling\"). Es normal que el cel se caliente.", 13f, SUB)
-        val res = text("", 14f, Color.WHITE, true)
+        val res = text("", 14f, FG, true)
         lateinit var go: TextView
         go = button("▶  INICIAR ESTRÉS (3 min)", GREEN) {
             if (stressOn) { stressOn = false; return@button }
@@ -884,7 +899,7 @@ class MainActivity : Activity() {
         // prueba de duración
         val chart = Chart(this, BLUE)
         val dst = text("Mide cuánto consume tu cel durante 3 minutos y calcula cuántas horas te duraría la batería. Desconecta el cargador antes.", 13f, SUB)
-        val dres = text("", 14f, Color.WHITE, true)
+        val dres = text("", 14f, FG, true)
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(8f), 0, 0) }
         fun startDrain(heavy: Boolean) {
             if (drainOn) { drainOn = false; return }
@@ -913,7 +928,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        modes.addView(button("📖 Uso ligero", CARD2, Color.WHITE, true) { startDrain(false) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
+        modes.addView(button("📖 Uso ligero", CARD2, FG, true) { startDrain(false) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
         modes.addView(button("🔥 Uso pesado", PINK, Color.BLACK, true) { startDrain(true) }, lp(0, -2, 1f))
         col.addView(card(head("⏳ PRUEBA DE DURACIÓN"), dst, chart.apply { layoutParams = lp(-1, px(110f)).apply { topMargin = px(8f) } }, dres.apply { setPadding(0, px(8f), 0, 0) }, modes,
             text("Toca el mismo botón otra vez para detener.", 11.5f, SUB).apply { setPadding(0, px(4f), 0, 0) }))
@@ -925,7 +940,7 @@ class MainActivity : Activity() {
     // ================================================================ utilidades nuevas
     private fun chipRow(opts: List<String>, selected: Int, color: Int = BLUE, pick: (Int) -> Unit): HorizontalScrollView {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, px(2f)) }
-        opts.forEachIndexed { i, s -> r.addView(button(s, if (i == selected) color else CARD2, if (i == selected) Color.BLACK else Color.WHITE, true) { pick(i) }, lp(-2, -2).apply { marginEnd = px(6f) }) }
+        opts.forEachIndexed { i, s -> r.addView(button(s, if (i == selected) color else CARD2, if (i == selected) Color.BLACK else FG, true) { pick(i) }, lp(-2, -2).apply { marginEnd = px(6f) }) }
         return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(r) }
     }
     private fun switchRow(label: String, on: Boolean, color: Int = BLUE, change: (Boolean) -> Unit) = LinearLayout(this).apply {
@@ -971,7 +986,7 @@ class MainActivity : Activity() {
         val hc = card(head("📳 VIBRACIÓN TIPO CONTROL"), text("Tu cel vibra con los disparos, saltos, golpes y explosiones del juego, como un control. Usa el sonido del juego para saber cuándo vibrar (no graba nada).", 13f, SUB))
         hc.addView(switchRow(if (HapticService.running) "Activada" else "Desactivada", HapticService.running, PINK) { v -> if (v) startHaptic() else { HapticService.stop(this); h.postDelayed({ show(1) }, 300) } })
         val meter = View(this).apply { background = grad(BLUE, PINK, 6f) }
-        val meterBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(0x22FFFFFF, 6f) }
+        val meterBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(TRACK, 6f) }
         meterBox.addView(meter, lp(0, px(8f), 0.01f)); val rest = View(this); meterBox.addView(rest, lp(0, px(8f), 1f))
         val hitsT = small("")
         if (HapticService.running) { hc.addView(meterBox.apply { layoutParams = lp().apply { topMargin = px(4f) } }); hc.addView(hitsT)
@@ -985,7 +1000,7 @@ class MainActivity : Activity() {
         hc.addView(text("Vibrar con…", 13.5f).apply { setPadding(0, px(6f), 0, 0) })
         hc.addView(chipRow(listOf("💥 Todo", "💣 Explosiones y saltos", "🔫 Disparos"), HapticService.mode(this), PINK) { hp.edit().putInt("mode", it).apply(); show(1) })
         hc.addView(switchRow("Solo dentro de juegos", HapticService.onlyGames(this)) { hp.edit().putBoolean("games", it).apply() })
-        hc.addView(button("Probar vibración", CARD2, Color.WHITE, true) { val v = HapticService.vibrator(this); thread { listOf(40L to 1f, 25L to 0.6f, 25L to 0.6f, 90L to 1f).forEach { (ms, s) -> HapticService.pulse(v, ms, s * HapticService.intensity(this) / 100f); Thread.sleep(ms + 140) } } }
+        hc.addView(button("Probar vibración", CARD2, FG, true) { val v = HapticService.vibrator(this); thread { listOf(40L to 1f, 25L to 0.6f, 25L to 0.6f, 90L to 1f).forEach { (ms, s) -> HapticService.pulse(v, ms, s * HapticService.intensity(this) / 100f); Thread.sleep(ms + 140) } } }
             .apply { layoutParams = lp(-2, -2).apply { topMargin = px(6f) } })
         hc.addView(small("Algunos juegos no dejan que otras apps escuchen su sonido; en esos no vibrará. Si vibra con la música, activa \"Solo dentro de juegos\"."))
         col.addView(hc)
@@ -999,7 +1014,7 @@ class MainActivity : Activity() {
         pc.addView(text("Velocidad de la cámara (joystick derecho)", 13.5f))
         pc.addView(seek(100, Pad.lookSpeed(this), BLUE) { getSharedPreferences("pad", MODE_PRIVATE).edit().putInt("look", it).apply() })
         val mapped = Pad.mappedGames(this)
-        pc.addView(small(if (mapped.isEmpty()) "Todavía no tienes juegos mapeados." else "Juegos mapeados: ${mapped.joinToString(", ") { label(it) }}", if (mapped.isEmpty()) SUB else Color.WHITE))
+        pc.addView(small(if (mapped.isEmpty()) "Todavía no tienes juegos mapeados." else "Juegos mapeados: ${mapped.joinToString(", ") { label(it) }}", if (mapped.isEmpty()) SUB else FG))
         pc.addView(text("Cómo se usa:\n1. Abre tu juego (con la Game Bar activada).\n2. Toca la burbuja 🎮 → 🕹️ Control.\n3. \"+ Botón\" y presiona el botón de tu control; arrastra el círculo encima del botón del juego.\n4. \"+ Mover\" va sobre el joystick del juego y \"+ Cámara\" donde se gira la vista.\n5. Guardar ✔. Se acuerda para cada juego.", 12.5f).apply { setPadding(0, px(8f), 0, 0); setLineSpacing(0f, 1.15f) })
         pc.addView(button("🎮 Probar mi control", BLUE, Color.BLACK, true) { sub = 12; show(4) }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } })
         pc.addView(small("Si \"Joysticks analógicos\" hace que el juego se pause o no responda, apágalo: los botones y la cruceta seguirán funcionando."))
@@ -1083,13 +1098,13 @@ class MainActivity : Activity() {
                         checks[c] = cb; r.addView(cb)
                         r.addView(text(c.icon, 22f), lp(px(36f), -2))
                         r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-                            addView(text(c.name, 14.5f, Color.WHITE, true)); addView(text("${c.files.size} · ${c.desc}", 11.5f, SUB)) }, lp(0, -2, 1f))
+                            addView(text(c.name, 14.5f, FG, true)); addView(text("${c.files.size} · ${c.desc}", 11.5f, SUB)) }, lp(0, -2, 1f))
                         r.addView(text(StorageInfo.gb(c.size), 14f, PINK, true))
                         r.setOnClickListener { AlertDialog.Builder(this).setTitle(c.name).setMessage(c.files.take(40).joinToString("\n") { it.absolutePath.removePrefix("/storage/emulated/0/") } + if (c.files.size > 40) "\n… y ${c.files.size - 40} más" else "").setPositiveButton("OK", null).show() }
                         list.addView(r)
                     }
                     list.addView(small("Toca una categoría para ver qué archivos son. Fotos duplicadas y descargas pesadas vienen sin marcar: revísalas antes."))
-                    list.addView(button("🗑️ BORRAR LO MARCADO", RED, Color.WHITE) {
+                    list.addView(button("🗑️ BORRAR LO MARCADO", RED, FG) {
                         val sel = cats.filter { checks[it]?.isChecked == true }
                         if (sel.isEmpty()) return@button
                         AlertDialog.Builder(this).setTitle("¿Borrar ${StorageInfo.gb(sel.sumOf { it.size })}?").setMessage("Se borrarán ${sel.sumOf { it.files.size }} archivos. No se pueden recuperar.")
@@ -1143,7 +1158,7 @@ class MainActivity : Activity() {
                     val bars = when { n.dbm > -55 -> "▂▄▆█"; n.dbm > -67 -> "▂▄▆_"; n.dbm > -78 -> "▂▄__"; else -> "▂___" }
                     val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(5f), 0, px(5f)) }
                     r.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-                        addView(text((if (n.mine) "⭐ " else "") + n.ssid, 14f, if (n.mine) GREEN else Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                        addView(text((if (n.mine) "⭐ " else "") + n.ssid, 14f, if (n.mine) GREEN else FG, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                         addView(text("Canal ${n.ch} · ${if (n.freq < 3000) "2.4" else if (n.freq < 5900) "5" else "6"} GHz · ${n.width} MHz ${n.std}", 11.5f, SUB)) }, lp(0, -2, 1f))
                     r.addView(text("$bars\n${n.dbm} dBm", 12f, if (n.dbm > -67) GREEN else if (n.dbm > -78) ORANGE else RED, true).apply { gravity = Gravity.END })
                     list.addView(r)
@@ -1184,8 +1199,8 @@ class MainActivity : Activity() {
                     val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(5f), 0, px(5f)) }
                     r.addView(ImageView(this).apply { setImageDrawable(if (pk != null) icon(pk) else packageManager.defaultActivityIcon) }, LinearLayout.LayoutParams(px(32f), px(32f)))
                     val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10f), 0, px(8f), 0) }
-                    mid.addView(text(nm, 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                    val track = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(0x22FFFFFF, 4f) }
+                    mid.addView(text(nm, 14f, FG, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    val track = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(TRACK, 4f) }
                     track.addView(View(this).apply { background = grad(BLUE, PINK, 4f) }, lp(0, px(5f), bytes.toFloat())); track.addView(View(this), lp(0, px(5f), (mx - bytes).toFloat().coerceAtLeast(0.001f)))
                     mid.addView(track, lp(-1, px(5f)).apply { topMargin = px(4f) })
                     r.addView(mid, lp(0, -2, 1f)); r.addView(text(StorageInfo.gb(bytes), 13f, BLUE, true))
@@ -1271,7 +1286,7 @@ class MainActivity : Activity() {
             at.write(buf, 0, buf.size); at.play(); Thread.sleep(ms + 100L); at.release()
         }
         val spk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
-        listOf("◀ Izq" to (1f to 0f), "Ambos" to (1f to 1f), "Der ▶" to (0f to 1f)).forEach { (l, lr) -> spk.addView(button(l, CARD2, Color.WHITE, true) { tone(880.0, 700, lr.first, lr.second) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) }) }
+        listOf("◀ Izq" to (1f to 0f), "Ambos" to (1f to 1f), "Der ▶" to (0f to 1f)).forEach { (l, lr) -> spk.addView(button(l, CARD2, FG, true) { tone(880.0, 700, lr.first, lr.second) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) }) }
         val sw = button("🎵 Barrido de graves a agudos", BLUE, Color.BLACK, true) { thread { listOf(60.0, 120.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 12000.0).forEach { tone(it, 350, 1f, 1f).join() } } }
         col.addView(card(head("🔊 BOCINAS"), text("Escucha si suenan las dos bocinas y si hay ruido o distorsión. En audífonos, revisa izquierda y derecha.", 13f, SUB), spk, sw.apply { layoutParams = lp().apply { topMargin = px(8f) } }))
         // micrófono
@@ -1296,21 +1311,21 @@ class MainActivity : Activity() {
         listOf("Corta" to { HapticService.pulse(v, 40, 1f) }, "Larga" to { HapticService.pulse(v, 700, 1f) },
             "Latido" to { thread { repeat(3) { HapticService.pulse(v, 60, 1f); Thread.sleep(160); HapticService.pulse(v, 60, 0.6f); Thread.sleep(600) } } },
             "Suave→Fuerte" to { thread { for (i in 1..8) { HapticService.pulse(v, 90, i / 8f); Thread.sleep(160) } } })
-            .forEach { (l, run) -> vb.addView(button(l, CARD2, Color.WHITE, true) { run() }, lp(0, -2, 1f).apply { setMargins(px(2f), 0, px(2f), 0) }) }
+            .forEach { (l, run) -> vb.addView(button(l, CARD2, FG, true) { run() }, lp(0, -2, 1f).apply { setMargins(px(2f), 0, px(2f), 0) }) }
         col.addView(card(head("📳 VIBRACIÓN"), text(if (v.hasAmplitudeControl()) "Tu motor de vibración permite controlar la fuerza ✅" else "Tu motor solo vibra a una fuerza", 13f, SUB), vb))
         // linterna
-        col.addView(card(head("🔦 LINTERNA Y BOTONES"), button(if (torch) "Apagar linterna" else "Prender linterna", if (torch) ORANGE else CARD2, if (torch) Color.BLACK else Color.WHITE, true) {
+        col.addView(card(head("🔦 LINTERNA Y BOTONES"), button(if (torch) "Apagar linterna" else "Prender linterna", if (torch) ORANGE else CARD2, if (torch) Color.BLACK else FG, true) {
             val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
             runCatching { val id = cm.cameraIdList.first { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }; torch = !torch; cm.setTorchMode(id, torch) }.onFailure { toast("No se encontró linterna") }
             show(4) }.apply { layoutParams = lp(-2, -2) },
-            text("Presiona los botones de volumen:", 13f, SUB).apply { setPadding(0, px(10f), 0, 0) }, text(keysText(), 14f, Color.WHITE, true).also { keysT = it }))
+            text("Presiona los botones de volumen:", 13f, SUB).apply { setPadding(0, px(10f), 0, 0) }, text(keysText(), 14f, FG, true).also { keysT = it }))
         // sensores
         val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
         val types = listOf(android.hardware.Sensor.TYPE_ACCELEROMETER to "Acelerómetro", android.hardware.Sensor.TYPE_GYROSCOPE to "Giroscopio", android.hardware.Sensor.TYPE_MAGNETIC_FIELD to "Brújula (magnético)",
             android.hardware.Sensor.TYPE_LIGHT to "Luz", android.hardware.Sensor.TYPE_PROXIMITY to "Proximidad", android.hardware.Sensor.TYPE_PRESSURE to "Barómetro", android.hardware.Sensor.TYPE_STEP_COUNTER to "Pasos")
         val sc = card(head("🧭 SENSORES EN VIVO"), small("Mueve el cel, tapa la parte de arriba o apunta a una luz para ver que cambien."))
         val rows = HashMap<Int, TextView>()
-        types.forEach { (t, nm) -> val s = sm.getDefaultSensor(t); val tv = text("$nm: ${if (s == null) "❌ no tiene" else "…"}", 13.5f, if (s == null) SUB else Color.WHITE); rows[t] = tv; sc.addView(tv.apply { setPadding(0, px(4f), 0, 0) }) }
+        types.forEach { (t, nm) -> val s = sm.getDefaultSensor(t); val tv = text("$nm: ${if (s == null) "❌ no tiene" else "…"}", 13.5f, if (s == null) SUB else FG); rows[t] = tv; sc.addView(tv.apply { setPadding(0, px(4f), 0, 0) }) }
         col.addView(sc)
         sensorL?.let { sm.unregisterListener(it) }
         val l = object : android.hardware.SensorEventListener {
@@ -1345,7 +1360,7 @@ class MainActivity : Activity() {
                 r.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = round(if (ok) 0x3322D3FF else CARD, 20f, if (ok) 0xAAFFD23D.toInt() else EDGE); setPadding(px(8f), px(12f), px(8f), px(12f))
                     addView(text(if (ok) lg.icon else "🔒", 30f).apply { gravity = Gravity.CENTER; alpha = if (ok) 1f else 0.6f })
-                    addView(text(lg.name, 13.5f, if (ok) 0xFFFFD23D.toInt() else Color.WHITE, true).apply { gravity = Gravity.CENTER; typeface = title })
+                    addView(text(lg.name, 13.5f, if (ok) 0xFFFFD23D.toInt() else FG, true).apply { gravity = Gravity.CENTER; typeface = title })
                     addView(text(lg.desc, 11f, SUB).apply { gravity = Gravity.CENTER })
                     if (!ok) addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = (prog * 100).toInt(); progressTintList = android.content.res.ColorStateList.valueOf(BLUE) }, lp(-1, px(6f)).apply { topMargin = px(6f) })
                 }, lp(0, -2, 1f).apply { setMargins(px(4f), px(4f), px(4f), px(4f)) })
@@ -1359,20 +1374,28 @@ class MainActivity : Activity() {
     // ================================================================ TEMAS
     private fun themeTab() {
         val col = column(); backToMore(col)
-        val cur = getSharedPreferences("procesos", MODE_PRIVATE).getInt("tema", 0)
-        col.addView(card(head("🎨 TEMA DE COLORES"), text("Cambia los colores de toda la app.", 13f, SUB)))
-        THEMES.forEachIndexed { i, t ->
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(CARD, 22f, if (i == cur) t.c2 else EDGE); setPadding(px(16f), px(14f), px(16f), px(14f))
-                setOnClickListener { getSharedPreferences("procesos", MODE_PRIVATE).edit().putInt("tema", i).apply(); recreate() } }
-            listOf(t.c1, t.c2, t.c3).forEach { c -> r.addView(View(this).apply { background = round(c, 14f) }, lp(px(28f), px(28f)).apply { marginEnd = px(6f) }) }
-            r.addView(text(t.name, 16f, Color.WHITE, true).apply { typeface = title; setPadding(px(8f), 0, 0, 0) }, lp(0, -2, 1f))
-            if (i == cur) r.addView(text("✔", 20f, t.c2, true))
-            col.addView(r, lp().apply { setMargins(px(14f), px(5f), px(14f), px(5f)) })
+        val sp = getSharedPreferences("procesos", MODE_PRIVATE)
+        val mode = sp.getString("skin", "auto") ?: "auto"
+        val cons = Skin.console(this)
+        col.addView(card(head("🎨 ESTILO DE PROCESOS"), text(if (cons != null) "En automático, Procesos se viste igual que la consola que tienes en ConsLauncher. También puedes fijar uno." else "Elige cómo se ve la app.", 13f, SUB)))
+        fun row(name: String, sw: List<Int>, sel: Boolean, pick: () -> Unit) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(CARD, 22f, if (sel) BLUE else EDGE); setPadding(px(16f), px(12f), px(16f), px(12f))
+                setOnClickListener { pick(); recreate() } }
+            sw.forEach { c -> r.addView(View(this).apply { background = round(c, 14f, TRACK) }, lp(px(24f), px(24f)).apply { marginEnd = px(5f) }) }
+            r.addView(text(name, 15f, FG, true).apply { typeface = title; setPadding(px(8f), 0, 0, 0) }, lp(0, -2, 1f))
+            if (sel) r.addView(text("✔", 20f, BLUE, true))
+            col.addView(r, lp().apply { setMargins(px(14f), px(4f), px(14f), px(4f)) })
         }
+        val auto = cons?.let { Skin.ALL[it] }
+        row("Automático" + (auto?.let { " (${it.name})" } ?: ""), auto?.let { listOf(it.bg1, it.accent, it.accent2) } ?: listOf(0xFF070B18.toInt(), 0xFF22D3FF.toInt(), 0xFFFF3DCB.toInt()), mode == "auto") { sp.edit().putString("skin", "auto").apply() }
+        col.addView(head("  NEÓN", 13f, SUB).apply { setPadding(px(18f), px(10f), 0, px(2f)) })
+        THEMES.forEachIndexed { i, t -> row(t.name, listOf(t.c1, t.c2, t.c3), mode == "neon" && sp.getInt("tema", 0) == i) { sp.edit().putString("skin", "neon").putInt("tema", i).apply() } }
+        col.addView(head("  CONSOLAS", 13f, SUB).apply { setPadding(px(18f), px(10f), 0, px(2f)) })
+        Skin.ALL.values.forEach { k -> row(k.name, listOf(k.bg1, k.accent, k.accent2), mode == k.id) { sp.edit().putString("skin", k.id).apply() } }
         content.addView(scroll(col))
     }
 
-    private fun backToMore(col: LinearLayout) = col.addView(button("‹  Más", CARD2, Color.WHITE, true) { sub = 0; show(4) }.apply { layoutParams = lp(-2, -2).apply { setMargins(px(14f), px(2f), 0, px(4f)) } })
+    private fun backToMore(col: LinearLayout) = col.addView(button("‹  Más", CARD2, FG, true) { sub = 0; show(4) }.apply { layoutParams = lp(-2, -2).apply { setMargins(px(14f), px(2f), 0, px(4f)) } })
 
 
     // ================================================================ SISTEMA
@@ -1390,7 +1413,7 @@ class MainActivity : Activity() {
     private fun kv(k: String, v: String) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; setPadding(0, px(4f), 0, px(4f))
         addView(text(k, 14f, SUB), lp(0, -2, 0.9f))
-        addView(text(v, 14f, Color.WHITE).apply { gravity = Gravity.END }, lp(0, -2, 1.3f))
+        addView(text(v, 14f, FG).apply { gravity = Gravity.END }, lp(0, -2, 1.3f))
     }
     private fun section(title: String, rows: List<Pair<String, String>>) = card(text(title, 17f, bold = true)).apply { rows.forEach { (k, v) -> addView(kv(k, v)) } }
 
@@ -1447,14 +1470,14 @@ class MainActivity : Activity() {
             box.addView(text("Root detectado: puedes limitar o subir al máximo la CPU y la GPU. Los cambios se quitan al reiniciar.", 13f, SUB))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(8f), 0, px(4f)) }
             listOf(Triple("🔋 Ahorro", GREEN, 0), Triple("⚖️ Normal", BLUE, 1), Triple("🚀 Rendimiento", RED, 2)).forEach { (l, c, k) ->
-                row.addView(button(l, c, if (c == RED) Color.WHITE else Color.BLACK, true) {
+                row.addView(button(l, c, if (c == RED) FG else Color.BLACK, true) {
                     if (k == 2) AlertDialog.Builder(this).setTitle("Modo rendimiento").setMessage("La CPU y la GPU se quedarán a su velocidad máxima. El cel se calentará más y gastará más batería. ¿Seguir?")
                         .setPositiveButton("Sí") { _, _ -> applyProfile(k) }.setNegativeButton("No", null).show()
                     else applyProfile(k)
                 }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
             }
             box.addView(row)
-            box.addView(button("Ajustar velocidad máxima por núcleos…", CARD2, Color.WHITE, true) { tuneDialog() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(6f) } })
+            box.addView(button("Ajustar velocidad máxima por núcleos…", CARD2, FG, true) { tuneDialog() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(6f) } })
         } else {
             box.addView(text("Sin root, Android no deja cambiar la velocidad de la CPU ni de la GPU (ninguna app puede). Esto es lo que sí se puede:", 13f, SUB))
             fun opt(t: String, d: String, run: () -> Unit) = LinearLayout(this).apply {
@@ -1471,7 +1494,7 @@ class MainActivity : Activity() {
             if (Tune.canWriteSecure(this)) {
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(4f), 0, 0) }
                 listOf("Apagadas" to 0f, "0.5x rápido" to 0.5f, "1x normal" to 1f).forEach { (l, v) ->
-                    r.addView(button(l, if (cur == v) GREEN else CARD2, if (cur == v) Color.BLACK else Color.WHITE, true) {
+                    r.addView(button(l, if (cur == v) GREEN else CARD2, if (cur == v) Color.BLACK else FG, true) {
                         toast(if (Tune.setAnim(this, v)) "Animaciones: $l" else "No se pudo cambiar"); show(3) }, lp(0, -2, 1f).apply { marginEnd = px(6f) })
                 }
                 box.addView(r)
@@ -1566,7 +1589,7 @@ class MainActivity : Activity() {
             button("Dar permiso", ORANGE, Color.BLACK, true) { openUsage() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
         // filtros
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(14f), px(4f), px(14f), px(4f)) }
-        fun chip(s: String, on: Boolean, run: () -> Unit) = text(s, 13f, if (on) Color.BLACK else Color.WHITE, true).apply {
+        fun chip(s: String, on: Boolean, run: () -> Unit) = text(s, 13f, if (on) Color.BLACK else FG, true).apply {
             background = round(if (on) BLUE else CARD, 16f); setPadding(px(12f), px(7f), px(12f), px(7f)); setOnClickListener { run() }
             layoutParams = lp(-2, -2).apply { marginEnd = px(8f) }
         }
@@ -1580,8 +1603,8 @@ class MainActivity : Activity() {
         wrap.addView(ScrollView(this).apply { addView(list) }, lp(-1, 0, 1f))
         // barra de acciones
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(12f), px(8f), px(12f), px(10f)); setBackgroundColor(0xFF121A29.toInt()) }
-        closeBtn = button("", CARD2, Color.WHITE) { closeBg(selected.toList()) }
-        forceBtn = button("", RED, Color.WHITE) { forceStop(selected.toList()) }
+        closeBtn = button("", CARD2, FG) { closeBg(selected.toList()) }
+        forceBtn = button("", RED, FG) { forceStop(selected.toList()) }
         actions.addView(closeBtn, lp(0, -2, 1f).apply { marginEnd = px(8f) })
         actions.addView(forceBtn, lp(0, -2, 1.4f))
         updateCount()
@@ -1626,8 +1649,8 @@ class MainActivity : Activity() {
         }.joinToString(" · ")
         if (extra.isNotEmpty()) info.addView(text(extra, 12f, SUB).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         row.addView(info, lp(0, -2, 1f))
-        row.addView(button("Cerrar", CARD2, Color.WHITE, true) { closeBg(listOf(a.pkg)) }, lp(-2, -2).apply { marginEnd = px(6f) })
-        row.addView(button("Forzar", RED, Color.WHITE, true) { forceStop(listOf(a.pkg)) })
+        row.addView(button("Cerrar", CARD2, FG, true) { closeBg(listOf(a.pkg)) }, lp(-2, -2).apply { marginEnd = px(6f) })
+        row.addView(button("Forzar", RED, FG, true) { forceStop(listOf(a.pkg)) })
         row.setOnClickListener { cb.isChecked = !cb.isChecked }
         row.setOnLongClickListener { appMenu(a.pkg); true }
         return row
@@ -1734,7 +1757,7 @@ class MainActivity : Activity() {
         if (s.lastBg > 0) info.addView(text("Pasó a segundo plano ${ago(s.lastBg)}", 13f, BLUE))
         if (s.lastService > 0) info.addView(text("Servicio en segundo plano ${ago(s.lastService)}" + if (s.serviceToday > 60000) " · ${dur(s.serviceToday)} hoy" else "", 13f, ORANGE))
         row.addView(info, lp(0, -2, 1f))
-        row.addView(button("Forzar", RED, Color.WHITE, true) { forceStop(listOf(s.pkg)) })
+        row.addView(button("Forzar", RED, FG, true) { forceStop(listOf(s.pkg)) })
         row.setOnLongClickListener { appMenu(s.pkg); true }
         return row
     }
@@ -1746,11 +1769,11 @@ class MainActivity : Activity() {
         val usage = Sys.hasUsage(this); val acc = Sys.hasAccessibility(this)
         col.addView(card(text((if (usage) "✅ " else "⚠️ ") + "Acceso al uso", 16f, if (usage) GREEN else ORANGE, true),
             text("Necesario para ver qué apps están en segundo plano, sus servicios y el historial.", 14f, SUB),
-            button(if (usage) "Abrir ajuste" else "Dar permiso", if (usage) CARD2 else ORANGE, if (usage) Color.WHITE else Color.BLACK, true) { openUsage() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
-        col.addView(card(text((if (acc) "✅ " else "➖ ") + "Forzar detención automática", 16f, if (acc) GREEN else Color.WHITE, true),
+            button(if (usage) "Abrir ajuste" else "Dar permiso", if (usage) CARD2 else ORANGE, if (usage) FG else Color.BLACK, true) { openUsage() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
+        col.addView(card(text((if (acc) "✅ " else "➖ ") + "Forzar detención automática", 16f, if (acc) GREEN else FG, true),
             text("Activa \"Procesos: forzar detención\" en Accesibilidad para que la app presione \"Forzar detención\" por ti. Solo actúa cuando tú lo pides.", 14f, SUB),
-            button(if (acc) "Abrir Accesibilidad" else "Activar", CARD2, Color.WHITE, true) { openAccessibility() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
-        col.addView(card(text((if (Root.available) "✅ " else "➖ ") + "Root", 16f, if (Root.available) GREEN else Color.WHITE, true),
+            button(if (acc) "Abrir Accesibilidad" else "Activar", CARD2, FG, true) { openAccessibility() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
+        col.addView(card(text((if (Root.available) "✅ " else "➖ ") + "Root", 16f, if (Root.available) GREEN else FG, true),
             text(if (Root.available) "Detectado: se muestra la RAM real de cada app y se detienen al instante." else "No detectado. Con root verías la memoria de cada app y se detendrían sin abrir ajustes.", 14f, SUB)))
         col.addView(card(head("Botón rápido \"Liberar RAM\"", 16f, bold = true),
             text("Baja la barra de notificaciones, toca el lápiz para editar los ajustes rápidos y arrastra \"Liberar RAM\" a tus botones.", 14f, SUB)))
@@ -1761,7 +1784,7 @@ class MainActivity : Activity() {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6f), 0, 0) }
             r.addView(ImageView(this).apply { setImageDrawable(icon(p)) }, LinearLayout.LayoutParams(px(28f), px(28f)).apply { marginEnd = px(8f) })
             r.addView(text(label(p), 14f), lp(0, -2, 1f))
-            r.addView(button("Quitar", CARD2, Color.WHITE, true) { prefs.whitelist = prefs.whitelist - p; show(4) })
+            r.addView(button("Quitar", CARD2, FG, true) { prefs.whitelist = prefs.whitelist - p; show(4) })
             wlBox.addView(r)
         }
         col.addView(wlBox)
@@ -1770,7 +1793,7 @@ class MainActivity : Activity() {
                 "• \"Forzar detención\" la apaga por completo hasta que la vuelvas a abrir (igual que el botón de Ajustes).\n" +
                 "• En Huawei (EMUI), las apps también se controlan en Ajustes → Batería → Inicio de apps. Ahí puedes evitar que se abran solas.\n" +
                 "• No detengas apps del sistema que no conozcas: el celular podría fallar hasta reiniciarlo.", 14f, SUB),
-            button("Inicio de apps (Huawei)", CARD2, Color.WHITE, true) { openHuaweiStartup() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
+            button("Inicio de apps (Huawei)", CARD2, FG, true) { openHuaweiStartup() }.apply { layoutParams = lp(-2, -2).apply { topMargin = px(8f) } }))
         content.addView(scroll(col))
     }
 
@@ -1793,14 +1816,14 @@ class Gauge(ctx: Context) : View(ctx) {
     private var label = ""
     private var inverse = false
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FG; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
     /** inverse: más alto = mejor (batería). */
     fun set(value: Float, l: String, inverse: Boolean = false) { v = value.coerceIn(0f, 1f); label = l; this.inverse = inverse; invalidate() }
     override fun onDraw(c: Canvas) {
         shown += (v - shown) * 0.15f
         val s = min(width, height).toFloat(); val sw = s * 0.09f
         val r = RectF(sw, sw, s - sw, s - sw)
-        p.shader = null; p.strokeWidth = sw; p.color = 0x33FFFFFF; c.drawArc(r, 135f, 270f, false, p)
+        p.shader = null; p.strokeWidth = sw; p.color = TRACK; c.drawArc(r, 135f, 270f, false, p)
         val bad = if (inverse) 1f - shown else shown
         val col = if (bad > 0.85f) RED else if (bad > 0.65f) ORANGE else GREEN
         p.shader = android.graphics.SweepGradient(s / 2, s / 2, intArrayOf(BLUE, col, col, BLUE), floatArrayOf(0f, 0.35f, 0.8f, 1f))
@@ -1821,7 +1844,7 @@ class HealthRing(ctx: Context) : View(ctx) {
     private var a = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FG; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
     fun set(value: Float, b: String, s: String, c: Int) { v = value.coerceIn(0f, 1f); big = b; small = s; color = c; invalidate() }
     fun spin(on: Boolean) { spinning = on; invalidate() }
     override fun onDraw(c: Canvas) {
@@ -1841,11 +1864,11 @@ class HealthRing(ctx: Context) : View(ctx) {
         p.pathEffect = null
         // fondo y valor
         val rect = RectF(cx - R, cy - R, cx + R, cy + R)
-        p.strokeWidth = R * 0.13f; p.color = 0x26FFFFFF; c.drawArc(rect, 0f, 360f, false, p)
+        p.strokeWidth = R * 0.13f; p.color = TRACK; c.drawArc(rect, 0f, 360f, false, p)
         p.shader = android.graphics.SweepGradient(cx, cy, intArrayOf(BLUE, PINK, color, BLUE), null)
         c.save(); c.rotate(-90f + (if (spinning) a * 2 else 0f), cx, cy)
         c.drawArc(rect, 0f, if (spinning) 110f else 360f * shown, false, p); c.restore(); p.shader = null
-        t.textSize = R * 0.55f; t.color = Color.WHITE; c.drawText(big, cx, cy + R * 0.16f, t)
+        t.textSize = R * 0.55f; t.color = FG; c.drawText(big, cx, cy + R * 0.16f, t)
         t.textSize = R * 0.15f; t.color = color; t.letterSpacing = 0.15f; c.drawText(small, cx, cy + R * 0.45f, t); t.letterSpacing = 0f
         postInvalidateOnAnimation()
     }
@@ -1870,7 +1893,7 @@ class WeekBars(ctx: Context) : View(ctx) {
             p.shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, if (i == days.size - 1) PINK else BLUE, 0x3322D3FF, android.graphics.Shader.TileMode.CLAMP)
             c.drawRoundRect(r, bw * 0.12f, bw * 0.12f, p)
             val cal = java.util.Calendar.getInstance().apply { timeInMillis = d.start }
-            t.color = if (i == days.size - 1) Color.WHITE else SUB
+            t.color = if (i == days.size - 1) FG else SUB
             c.drawText(names[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1], i * bw + bw / 2, h * 0.93f, t)
             val hrs = d.total / 3_600_000f
             if (d.total > 0) c.drawText(if (hrs >= 1) "%.1fh".format(hrs) else "${d.total / 60000}m", i * bw + bw / 2, r.top - h * 0.03f, t)
@@ -2001,8 +2024,8 @@ class Chart(ctx: Context, private val color: Int, private val signed: Boolean = 
     private var label = ""
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * ctx.resources.displayMetrics.density; this.color = color; strokeJoin = Paint.Join.ROUND }
     private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val grid = Paint().apply { this.color = 0x22FFFFFF; strokeWidth = 1f }
-    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.WHITE; textAlign = Paint.Align.RIGHT; typeface = Typeface.DEFAULT_BOLD; textSize = 13f * ctx.resources.displayMetrics.scaledDensity }
+    private val grid = Paint().apply { this.color = TRACK; strokeWidth = 1f }
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = FG; textAlign = Paint.Align.RIGHT; typeface = Typeface.DEFAULT_BOLD; textSize = 13f * ctx.resources.displayMetrics.scaledDensity }
     private val path = android.graphics.Path()
     fun set(d: List<Float>, l: String) { data = d; label = l; invalidate() }
     override fun onDraw(c: Canvas) {
