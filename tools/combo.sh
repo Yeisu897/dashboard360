@@ -4,7 +4,7 @@ PKG=com.dash360.launcher
 mkdir -p shots
 TAG=$(curl -s "https://api.github.com/repos/Yeisu897/dashboard360/releases?per_page=80" | grep -o '"tag_name": *"apk-[^"]*"' | cut -d'"' -f4 | sort -V | tail -1)
 curl -sL -o C.apk https://github.com/Yeisu897/dashboard360/releases/download/$TAG/ConsLauncher.apk
-adb install -r -g C.apk
+ls -la C.apk > shots/install.txt; echo "TAG=$TAG" >> shots/install.txt; adb install -r -g C.apk >> shots/install.txt 2>&1
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
 adb shell appops set $PKG GET_USAGE_STATS allow
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
