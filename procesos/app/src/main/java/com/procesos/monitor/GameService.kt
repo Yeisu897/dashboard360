@@ -98,6 +98,7 @@ class GameService : Service() {
             .setContentIntent(pi).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(7, n)
         AudioBoost.load(this)
+        thread { Root.check(); ColorFx.reapply(this) }
         registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
         h.post(poll)
     }
@@ -179,48 +180,137 @@ class GameService : Service() {
     private fun round(c: Int, r: Float, stroke: Int = 0) = GradientDrawable().apply { setColor(c); cornerRadius = r * dp; if (stroke != 0) setStroke(px(1.2f), stroke) }
     private fun tv(s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) = TextView(this).apply { text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD }
 
+    private var panelTab = 0
+    private var panelBody: LinearLayout? = null
+    private var panelTabs: LinearLayout? = null
+    private val tctx by lazy { android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault) }
+
     private fun togglePanel() {
-        panel?.let { runCatching { wm.removeView(it) }; panel = null; stats = null; return }
-        val p = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = round(0xE60A1020.toInt(), 22f, 0x8822E3FF.toInt()); setPadding(px(14f), px(12f), px(14f), px(12f))
+        panel?.let { runCatching { wm.removeView(it) }; panel = null; stats = null; panelBody = null; return }
+        val p = LinearLayout(tctx).apply {
+            orientation = LinearLayout.VERTICAL; background = round(0xF00A1020.toInt(), 22f, 0x8822E3FF.toInt()); setPadding(px(12f), px(10f), px(12f), px(10f))
         }
-        val title = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = LinearLayout(tctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         title.addView(tv("🎮 GAME BAR", 15f, 0xFF22E3FF.toInt(), true), LinearLayout.LayoutParams(0, -2, 1f))
-        title.addView(tv("✕", 18f, Color.WHITE, true).apply { setPadding(px(10f), 0, px(4f), 0); setOnClickListener { togglePanel() } })
+        title.addView(tv("✕", 18f, Color.WHITE, true).apply { setPadding(px(12f), px(2f), px(4f), px(2f)); setOnClickListener { togglePanel() } })
         p.addView(title)
-        stats = tv("", 13f, 0xFFCFE7FF.toInt()).apply { setPadding(0, px(6f), 0, px(8f)) }
+        stats = tv("", 12.5f, 0xFFCFE7FF.toInt()).apply { setPadding(0, px(4f), 0, px(6f)) }
         p.addView(stats)
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val acts = listOf<Pair<String, () -> Unit>>(
-            "🧹 Limpiar RAM" to { thread { val r = Boost.apply(this, current).also { }; h.post { toast("Liberados ${r.mb} MB") } } },
-            (if (dndOn()) "🔔 Avisos" else "🔕 No molestar") to { toggleDnd() },
-            "📸 Captura" to { screenshot() },
-            "☀️ Brillo máx" to { brightMax() },
-            "⚡ Boost" to { thread { val r = Boost.apply(this, current); h.post { toast("Boost: ${r.apps} apps cerradas · ${r.mb} MB") } } },
-            "🕹️ Control" to { openEditor() },
-            (if (cross != null) "🎯 Quitar mira" else "🎯 Mira") to { val on = cross == null; Auto.p(this).edit().putBoolean("cross", on).apply(); showCross(on) },
-            "💾 Guardar perfil" to { (gameNow ?: current)?.let { GameProfile.save(this, it); toast("Perfil guardado: este juego abrirá con este brillo y volumen") } },
-            (if (HapticService.running) "📳 Vibración: sí" else "📳 Vibración") to {
-                if (HapticService.running) HapticService.stop(this) else startActivity(Intent(this, MainActivity::class.java).putExtra("haptic", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-            "👁 Ocultar" to { hideBubble(); lastGame = Long.MAX_VALUE / 2 }
-        )
-        acts.chunked(2).forEach { row ->
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.forEach { (l, run) -> r.addView(tv(l, 13f, Color.WHITE, true).apply {
-                gravity = Gravity.CENTER; background = round(0x5522E3FF, 14f); setPadding(px(8f), px(10f), px(8f), px(10f))
-                setOnClickListener { run(); if (!l.startsWith("👁")) h.postDelayed({ if (panel != null) { togglePanel(); togglePanel() } }, 600) }
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3f), px(3f), px(3f), px(3f)) }) }
-            grid.addView(r)
+        // pestañas
+        val tabs = LinearLayout(tctx).apply { orientation = LinearLayout.HORIZONTAL }
+        panelTabs = tabs
+        listOf("⚡", "📳", "🎯", "🌈", "🔊").forEachIndexed { i, ic ->
+            tabs.addView(tv(ic, 17f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, px(7f), 0, px(7f)); setOnClickListener { panelTab = i; fillPanel() } },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(2f), 0, px(2f), px(6f)) })
         }
-        p.addView(grid)
-        val lp = WindowManager.LayoutParams(px(260f), WindowManager.LayoutParams.WRAP_CONTENT, type(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
+        p.addView(tabs)
+        val body = LinearLayout(tctx).apply { orientation = LinearLayout.VERTICAL }
+        panelBody = body
+        val maxH = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+        val sv = object : android.widget.ScrollView(tctx) {
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+        }.apply { isVerticalScrollBarEnabled = false; addView(body) }
+        p.addView(sv)
+        val lp = WindowManager.LayoutParams(px(300f), WindowManager.LayoutParams.WRAP_CONTENT, type(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         lp.gravity = Gravity.TOP or Gravity.START
         val bl = bubbleLp
         val w = resources.displayMetrics.widthPixels
-        lp.x = if (bl == null || bl.x < w / 2) px(58f) else w - px(318f)
-        lp.y = (bl?.y ?: px(160f)).coerceAtMost(resources.displayMetrics.heightPixels - px(330f))
+        lp.x = if (bl == null || bl.x < w / 2) px(58f) else w - px(358f)
+        lp.y = (bl?.y ?: px(120f)).coerceAtMost(resources.displayMetrics.heightPixels - maxH - px(150f)).coerceAtLeast(px(20f))
         runCatching { wm.addView(p, lp); panel = p }
-        updateStats()
+        fillPanel(); updateStats()
+    }
+
+    // ---- piezas del panel
+    private fun pBtn(l: String, on: Boolean = false, run: () -> Unit) = tv(l, 12.5f, if (on) Color.BLACK else Color.WHITE, true).apply {
+        gravity = Gravity.CENTER; background = round(if (on) 0xFF22E3FF.toInt() else 0x5522E3FF, 14f); setPadding(px(6f), px(9f), px(6f), px(9f)); setOnClickListener { run() }
+    }
+    private fun pRow(vararg v: View) = LinearLayout(tctx).apply { orientation = LinearLayout.HORIZONTAL
+        v.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3f), px(3f), px(3f), px(3f)) }) } }
+    private fun pLabel(s: String) = tv(s, 12.5f, 0xFFCFE7FF.toInt(), false).apply { setPadding(px(4f), px(8f), 0, 0) }
+    private fun pSeek(max: Int, v: Int, color: Int, on: (Int) -> Unit) = android.widget.SeekBar(tctx).apply {
+        this.max = max; progress = v.coerceIn(0, max)
+        progressTintList = android.content.res.ColorStateList.valueOf(color); thumbTintList = android.content.res.ColorStateList.valueOf(color)
+        setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, u: Boolean) { if (u) on(p) }
+            override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+        })
+    }
+    private fun pChips(opts: List<String>, sel: Int, pick: (Int) -> Unit): View {
+        val r = LinearLayout(tctx).apply { orientation = LinearLayout.HORIZONTAL }
+        opts.forEachIndexed { i, o -> r.addView(pBtn(o, i == sel) { pick(i); fillPanel() }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(px(2f), px(3f), px(2f), px(3f)) }) }
+        return android.widget.HorizontalScrollView(tctx).apply { isHorizontalScrollBarEnabled = false; addView(r) }
+    }
+
+    private fun fillPanel() {
+        val body = panelBody ?: return
+        body.removeAllViews()
+        panelTabs?.let { t -> for (i in 0 until t.childCount) t.getChildAt(i).background = if (i == panelTab) round(0x8822E3FF.toInt(), 12f) else round(0x2222E3FF, 12f) }
+        when (panelTab) {
+            0 -> { // rápido
+                body.addView(pRow(pBtn("🧹 Limpiar RAM") { thread { val r = Boost.apply(this, current); h.post { toast("Liberados ${r.mb} MB") } } },
+                    pBtn(if (dndOn()) "🔔 Avisos" else "🔕 No molestar") { toggleDnd(); h.postDelayed({ fillPanel() }, 300) }))
+                body.addView(pRow(pBtn("📸 Captura") { screenshot() }, pBtn("⚡ Boost") { thread { val r = Boost.apply(this, current); h.post { toast("Boost: ${r.apps} apps cerradas · ${r.mb} MB") } } }))
+                body.addView(pRow(pBtn("🕹️ Mapear control") { openEditor() }, pBtn("💾 Guardar perfil") { (gameNow ?: current)?.let { GameProfile.save(this, it); toast("Perfil guardado: este juego abrirá con este brillo, volumen y colores") } }))
+                body.addView(pRow(pBtn("👁 Ocultar burbuja") { panel?.let { runCatching { wm.removeView(it) } }; panel = null; hideBubble(); lastGame = Long.MAX_VALUE / 2 }))
+            }
+            1 -> { // vibración
+                body.addView(pRow(pBtn(if (HapticService.running) "📳 Vibración: ACTIVADA" else "📳 Activar vibración", HapticService.running) {
+                    if (HapticService.running) { HapticService.stop(this); h.postDelayed({ fillPanel() }, 300) }
+                    else { startActivity(Intent(this, HapticAskActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); toast("Acepta el aviso; solo se usa el sonido del juego") ; h.postDelayed({ fillPanel() }, 4000) } }))
+                val hp = HapticService.prefs(this)
+                body.addView(pLabel("Fuerza")); body.addView(pSeek(100, HapticService.intensity(this), 0xFFFF3DCB.toInt()) { hp.edit().putInt("int", it).apply() })
+                body.addView(pLabel("Sensibilidad")); body.addView(pSeek(100, HapticService.sensitivity(this), 0xFF22E3FF.toInt()) { hp.edit().putInt("sens", it).apply() })
+                body.addView(pLabel("Vibrar con"))
+                body.addView(pChips(listOf("💥 Todo", "💣 Explosiones", "🔫 Disparos"), HapticService.mode(this)) { hp.edit().putInt("mode", it).apply() })
+                body.addView(pRow(pBtn("Probar") { val v = HapticService.vibrator(this); thread { listOf(40L to 1f, 25L to 0.6f, 90L to 1f).forEach { (ms, st) -> HapticService.pulse(v, ms, st * HapticService.intensity(this) / 100f); Thread.sleep(ms + 140) } } }))
+            }
+            2 -> { // mira
+                val ap = Auto.p(this)
+                body.addView(pRow(pBtn(if (cross != null) "🎯 Mira: PRENDIDA" else "🎯 Prender mira", cross != null) { val on = cross == null; ap.edit().putBoolean("cross", on).apply(); showCross(on); fillPanel() }))
+                body.addView(pLabel("Forma")); body.addView(pChips(CrossView.styles, ap.getInt("cs", 3)) { ap.edit().putInt("cs", it).apply(); if (cross != null) showCross(true) })
+                body.addView(pLabel("Color")); body.addView(pChips(CrossView.names, ap.getInt("cc", 0)) { ap.edit().putInt("cc", it).apply(); if (cross != null) showCross(true) })
+                body.addView(pLabel("Tamaño")); body.addView(pSeek(100, ap.getInt("csz", 50), 0xFFFF3DCB.toInt()) { ap.edit().putInt("csz", it).apply(); if (cross != null) showCross(true) })
+                body.addView(pLabel("← Mover a los lados →")); body.addView(pSeek(200, ap.getInt("cx", 0) + 100, 0xFF22E3FF.toInt()) { ap.edit().putInt("cx", it - 100).apply(); if (cross != null) showCross(true) })
+                body.addView(pLabel("↑ Mover arriba / abajo ↓")); body.addView(pSeek(200, ap.getInt("cy", 0) + 100, 0xFF22E3FF.toInt()) { ap.edit().putInt("cy", it - 100).apply(); if (cross != null) showCross(true) })
+                body.addView(pRow(pBtn("Centrar") { ap.edit().putInt("cx", 0).putInt("cy", 0).apply(); if (cross != null) showCross(true); fillPanel() }))
+            }
+            3 -> { // pantalla
+                body.addView(pLabel("🌈 Saturación de colores"))
+                if (Shell.available()) {
+                    val satT = pLabel("${ColorFx.sat(this)}%")
+                    body.addView(pChips(ColorFx.presets.map { it.first }, ColorFx.presets.indexOfFirst { it.second == ColorFx.sat(this) && it.third == ColorFx.con(this) }) { ColorFx.set(this, ColorFx.presets[it].second, ColorFx.presets[it].third) })
+                    body.addView(pSeek(250, ColorFx.sat(this), 0xFFFF3DCB.toInt()) { ColorFx.set(this, it, ColorFx.con(this)); satT.text = "Saturación: $it%" })
+                    body.addView(satT)
+                    body.addView(pLabel("Contraste")); body.addView(pSeek(60, ColorFx.con(this) - 80, 0xFF22E3FF.toInt()) { ColorFx.set(this, ColorFx.sat(this), it + 80) })
+                } else {
+                    body.addView(tv("Para cambiar la saturación encima de los juegos necesitas Shizuku (sin root). Configúralo una vez en la app: Más → Pantalla → Saturación.", 12f, 0xFFFFB13D.toInt(), false).apply { setPadding(px(4f), px(4f), px(4f), px(4f)) })
+                }
+                if (android.provider.Settings.System.canWrite(this)) {
+                    val cur = runCatching { android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128)
+                    body.addView(pLabel("☀️ Brillo")); body.addView(pSeek(255, cur, 0xFFFFB13D.toInt()) { v -> runCatching { android.provider.Settings.System.putInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, 0); android.provider.Settings.System.putInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, v.coerceAtLeast(1)) } })
+                } else body.addView(pRow(pBtn("☀️ Brillo máx") { brightMax() }))
+                body.addView(pRow(pBtn(if (Auto.b(this, "night")) "🌙 Modo noche: SÍ" else "🌙 Modo noche", Auto.b(this, "night")) { Auto.p(this).edit().putBoolean("night", !Auto.b(this, "night")).apply(); showNight(Auto.nightActive(this)); fillPanel() }))
+                if (Auto.b(this, "night")) { body.addView(pLabel("Intensidad del filtro")); body.addView(pSeek(100, Auto.i(this, "nlevel", 40), 0xFFFFB13D.toInt()) { Auto.p(this).edit().putInt("nlevel", it).apply(); showNight(Auto.nightActive(this)) }) }
+            }
+            4 -> { // sonido
+                val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+                val mx = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                body.addView(pLabel("🔈 Volumen del juego"))
+                body.addView(pSeek(mx, am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC), 0xFF3DFFA8.toInt()) { runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, it, 0) } })
+                val g = AudioBoost.gain(this)
+                val gT = pLabel(if (g == 0) "🔊 Amplificador: apagado" else "🔊 Amplificador: +${"%.1f".format(g * 0.2f)} dB")
+                body.addView(gT)
+                body.addView(pSeek(100, g, 0xFFFF3DCB.toInt()) { AudioBoost.setGain(this, it); gT.text = if (it == 0) "🔊 Amplificador: apagado" else "🔊 Amplificador: +${"%.1f".format(it * 0.2f)} dB" })
+                val pres = AudioBoost.presets()
+                if (pres.isNotEmpty()) {
+                    val es = mapOf("Normal" to "Normal", "Classical" to "Clásica", "Dance" to "Dance", "Flat" to "Plano", "Folk" to "Folk", "Heavy Metal" to "Metal", "Hip Hop" to "Hip Hop", "Jazz" to "Jazz", "Pop" to "Pop", "Rock" to "Rock")
+                    body.addView(pLabel("🎚️ Ecualizador"))
+                    body.addView(pChips(listOf("Apagado") + pres.map { es[it] ?: it }, if (AudioBoost.eqOn(this)) AudioBoost.preset(this) + 1 else 0) { if (it == 0) AudioBoost.eqOff(this) else AudioBoost.usePreset(this, it - 1) })
+                }
+            }
+        }
     }
 
     private fun updateStats() {

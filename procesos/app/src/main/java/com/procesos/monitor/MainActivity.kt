@@ -143,7 +143,9 @@ class MainActivity : Activity() {
         intent?.getIntExtra("open", -1)?.let { if (it >= 0) { sub = it; show(4) } }
     }
 
-    override fun onResume() { super.onResume(); resumed = true; when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
+    override fun onResume() { super.onResume(); resumed = true
+        if (Shell.shizukuGranted() && !Tune.canWriteSecure(this)) thread { Shell.run("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS") }
+        when (tab) { 0 -> show(0); 3 -> sysTick(); else -> show(tab) } }
     override fun onPause() { super.onPause(); resumed = false }
     @Deprecated("") override fun onBackPressed() {
         overlayView?.let { it.onExit?.invoke(); overlayView = null; return }
@@ -153,6 +155,9 @@ class MainActivity : Activity() {
     private fun show(i: Int) {
         CpuBench.cancel = true; stressOn = false; drainOn = false; keepOn(false); padTest = null; keysT = null
         sensorL?.let { (getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager).unregisterListener(it) }; sensorL = null
+        val same = i == lastTab && (i != 4 || sub == lastSub)
+        val keepY = if (same) (content.getChildAt(0) as? ScrollView)?.scrollY ?: 0 else 0
+        lastTab = i; lastSub = sub
         tab = i
         tabs.forEachIndexed { k, t ->
             t.background = if (k == i) round(0x3322D3FF, 16f, 0x8822D3FF.toInt()) else null
@@ -161,8 +166,13 @@ class MainActivity : Activity() {
         }
         content.removeAllViews()
         when (i) { 0 -> home(); 1 -> gamesTab(); 2 -> appsTab(); 3 -> systemTab(); else -> when (sub) { 1 -> historyTab(); 2 -> settingsTab(); 3 -> soundTab(); 4 -> storageTab(); 5 -> usageTab(); 6 -> videoTab(); 7 -> displayTab(); 8 -> cpuTab(); 9 -> gpuTab(); 10 -> batteryTab(); 11 -> stressTab(); 12 -> padTestTab(); 13 -> cleanerTab(); 14 -> wifiTab(); 15 -> dataTab(); 16 -> autoTab(); 17 -> benchHistTab(); 18 -> hardwareTab(); 19 -> logrosTab(); 20 -> themeTab(); else -> moreTab() } }
-        content.getChildAt(0)?.let { it.alpha = 0f; it.translationY = px(18f).toFloat(); it.animate().alpha(1f).translationY(0f).setDuration(260).start() }
+        if (same) {
+            // mismo apartado (cambiaste un ajuste): quedarse donde estabas, sin brincar arriba
+            (content.getChildAt(0) as? ScrollView)?.let { sv -> sv.post { sv.scrollTo(0, keepY) }; listOf(150L, 450L, 900L).forEach { d -> sv.postDelayed({ if (sv.scrollY < keepY) sv.scrollTo(0, keepY) }, d) } }
+        } else content.getChildAt(0)?.let { it.alpha = 0f; it.translationY = px(18f).toFloat(); it.animate().alpha(1f).translationY(0f).setDuration(260).start() }
     }
+    private var lastTab = -1
+    private var lastSub = -1
 
     private fun scroll(inner: LinearLayout) = ScrollView(this).apply { addView(inner); isFillViewport = true; isVerticalScrollBarEnabled = false }
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4f), 0, px(16f)) }
@@ -679,33 +689,28 @@ class MainActivity : Activity() {
             nc.addView(text("Hasta", 12.5f, SUB)); nc.addView(chipRow(to.map { "$it:00" }, to.indexOf(Auto.i(this, "nto", 7)).coerceAtLeast(0), ORANGE) { Auto.set(this, "nto", to[it]); show(4) })
         }
         col.addView(nc)
-        // color con root
+        // saturación: root o Shizuku
         val cc = card(head("🌈 SATURACIÓN Y CONTRASTE"))
-        if (Root.available) {
-            val sp = bp()
-            val satL = text("", 14f); val conL = text("", 14f)
-            fun applyColor() {
-                val sat = sp.getInt("sat", 100) / 100f; val con = sp.getInt("con", 100) / 100f; val off = (1f - con) / 2f
-                thread {
-                    Root.run("service call SurfaceFlinger 1022 f $sat")
-                    if (con == 1f) Root.run("service call SurfaceFlinger 1015 i32 0")
-                    else Root.run("service call SurfaceFlinger 1015 i32 1 f $con f 0 f 0 f 0 f 0 f $con f 0 f 0 f 0 f 0 f $con f 0 f $off f $off f $off f 1")
-                }
-                satL.text = "Saturación: ${(sat * 100).toInt()}%"; conL.text = "Contraste: ${(con * 100).toInt()}%"
-            }
-            cc.addView(text("Tienes root: estos cambios afectan a TODA la pantalla (juegos, videos, todo).", 13f, GREEN))
-            cc.addView(satL); cc.addView(seek(150, sp.getInt("sat", 100) - 50, PINK) { v -> sp.edit().putInt("sat", v + 50).apply(); applyColor() })
-            cc.addView(conL); cc.addView(seek(60, sp.getInt("con", 100) - 80, BLUE) { v -> sp.edit().putInt("con", v + 80).apply(); applyColor() })
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(6f), 0, 0) }
-            listOf(Triple("Normal", 100, 100), Triple("Vívido", 135, 108), Triple("Súper", 170, 115)).forEach { (l, s, c) ->
-                r.addView(button(l, CARD2, Color.WHITE, true) { sp.edit().putInt("sat", s).putInt("con", c).apply(); applyColor(); show(4) }, lp(0, -2, 1f).apply { setMargins(px(3f), 0, px(3f), 0) }) }
-            cc.addView(r)
-            satL.text = "Saturación: ${sp.getInt("sat", 100)}%"; conL.text = "Contraste: ${sp.getInt("con", 100)}%"
+        if (Shell.available()) {
+            val satL = text("Saturación: ${ColorFx.sat(this)}%", 14f); val conL = text("Contraste: ${ColorFx.con(this)}%", 14f)
+            cc.addView(text("✅ Activo con ${Shell.mode()}: cambia los colores de TODA la pantalla, también dentro de los juegos. Lo controlas igual desde la burbuja → 🌈.", 13f, GREEN))
+            cc.addView(chipRow(ColorFx.presets.map { it.first }, ColorFx.presets.indexOfFirst { it.second == ColorFx.sat(this) && it.third == ColorFx.con(this) }, PINK) { ColorFx.set(this, ColorFx.presets[it].second, ColorFx.presets[it].third); show(4) })
+            cc.addView(satL.apply { setPadding(0, px(6f), 0, 0) }); cc.addView(seek(250, ColorFx.sat(this), PINK) { v -> ColorFx.set(this, v, ColorFx.con(this)); satL.text = "Saturación: $v%" })
+            cc.addView(conL); cc.addView(seek(60, ColorFx.con(this) - 80, BLUE) { v -> ColorFx.set(this, ColorFx.sat(this), v + 80); conL.text = "Contraste: ${v + 80}%" })
+            cc.addView(small("Si al mover la barra no cambia nada, tu Huawei no permite este ajuste; usa el modo Vivo de abajo."))
         } else {
-            cc.addView(text("Android no deja que una app cambie los colores de toda la pantalla sin root. Pero tu Huawei ya trae su propio modo vívido:", 13.5f, SUB))
-            cc.addView(text("1. Toca el botón de abajo (Ajustes → Pantalla y brillo).\n2. Entra a \"Modo y temperatura de color\".\n3. Elige \"Vivo\" (más saturación y contraste).\n4. En temperatura, \"Frío\" se ve más nítido y brillante.", 13.5f).apply { setPadding(0, px(8f), 0, px(8f)) })
-            cc.addView(button("Abrir ajustes de pantalla", BLUE, Color.BLACK, true) { runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } })
-            cc.addView(text("La nitidez depende del panel y no se puede subir por software; lo que la hace parecer más nítida es el modo Vivo, la temperatura fría y la resolución alta (Ajustes → Pantalla → Resolución).", 12f, SUB).apply { setPadding(0, px(8f), 0, 0) })
+            cc.addView(text("Para subir la saturación de toda la pantalla (también en juegos) sin root se usa la app gratuita Shizuku. Se configura una sola vez:", 13.5f, SUB))
+            cc.addView(text("1. Instala Shizuku (botón de abajo).\n2. En tu cel: Ajustes → Acerca del teléfono → toca 7 veces \"Número de compilación\" para activar Opciones de desarrollador.\n3. Ajustes → Sistema → Opciones de desarrollador → activa \"Depuración inalámbrica\" (conectado a Wi-Fi).\n4. Abre Shizuku → \"Iniciar vía depuración inalámbrica\" → Emparejar, y escribe el código que te sale en la notificación.\n5. Regresa aquí y toca \"Conectar con Shizuku\".\n\nDespués de reiniciar el cel hay que tocar Iniciar en Shizuku otra vez.", 13f).apply { setPadding(0, px(8f), 0, px(8f)); setLineSpacing(0f, 1.15f) })
+            val inst = Shell.shizukuInstalled(this)
+            cc.addView(button(if (inst) "✔ Shizuku instalado: abrir" else "⬇️ Descargar Shizuku", if (inst) CARD2 else BLUE, if (inst) Color.WHITE else Color.BLACK, true) {
+                if (inst) packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let { startActivity(it) }
+                else runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))) } }.apply { layoutParams = lp().apply { topMargin = px(4f) } })
+            cc.addView(button("🔗 Conectar con Shizuku", GREEN) {
+                if (!Shell.shizukuRunning()) toast(if (inst) "Shizuku no está iniciado: ábrelo y toca Iniciar" else "Primero instala Shizuku")
+                else if (!Shell.shizukuGranted()) { Shell.askShizuku(); h.postDelayed({ show(4) }, 3000) } else show(4)
+            }.apply { layoutParams = lp().apply { topMargin = px(8f) } })
+            cc.addView(small("Mientras tanto, tu Huawei trae su propio modo vívido:"))
+            cc.addView(button("Abrir modo de color de Huawei (elige \"Vivo\")", CARD2, Color.WHITE, true) { runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } }.apply { layoutParams = lp().apply { topMargin = px(6f) } })
         }
         col.addView(cc)
         // prueba de pantalla

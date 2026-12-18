@@ -306,7 +306,7 @@ object GameProfile {
     fun save(ctx: Context, pkg: String) {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         val br = runCatching { android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(-1)
-        p(ctx).edit().putInt("b_$pkg", br).putInt("v_$pkg", am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)).putInt("g_$pkg", AudioBoost.gain(ctx)).apply()
+        p(ctx).edit().putInt("b_$pkg", br).putInt("v_$pkg", am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)).putInt("g_$pkg", AudioBoost.gain(ctx)).putInt("s_$pkg", ColorFx.sat(ctx)).putInt("c_$pkg", ColorFx.con(ctx)).apply()
     }
     fun clear(ctx: Context, pkg: String) = p(ctx).edit().remove("b_$pkg").remove("v_$pkg").remove("g_$pkg").apply()
     /** Aplica y devuelve los valores anteriores para restaurarlos al salir. */
@@ -316,11 +316,12 @@ object GameProfile {
         val cr = ctx.contentResolver
         val old = intArrayOf(runCatching { android.provider.Settings.System.getInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(-1),
             runCatching { android.provider.Settings.System.getInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE) }.getOrDefault(0),
-            am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC), AudioBoost.gain(ctx))
+            am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC), AudioBoost.gain(ctx), ColorFx.sat(ctx), ColorFx.con(ctx))
         val b = p(ctx).getInt("b_$pkg", -1)
         if (b >= 0 && android.provider.Settings.System.canWrite(ctx)) runCatching { android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, 0); android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS, b) }
         runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, p(ctx).getInt("v_$pkg", old[2]), 0) }
         AudioBoost.setGain(ctx, p(ctx).getInt("g_$pkg", old[3]))
+        if (Shell.available() && p(ctx).contains("s_$pkg")) ColorFx.set(ctx, p(ctx).getInt("s_$pkg", 100), p(ctx).getInt("c_$pkg", 100))
         return old
     }
     fun restore(ctx: Context, old: IntArray) {
@@ -328,5 +329,6 @@ object GameProfile {
         if (old[0] >= 0 && android.provider.Settings.System.canWrite(ctx)) runCatching { android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS, old[0]); android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, old[1]) }
         runCatching { (ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).setStreamVolume(android.media.AudioManager.STREAM_MUSIC, old[2], 0) }
         AudioBoost.setGain(ctx, old[3])
+        if (old.size > 5 && Shell.available() && (old[4] != ColorFx.sat(ctx) || old[5] != ColorFx.con(ctx))) ColorFx.set(ctx, old[4], old[5])
     }
 }
