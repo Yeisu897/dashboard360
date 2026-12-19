@@ -241,11 +241,27 @@ const DECO=[];
  for(let x=1;x<LW-1;x++)for(let y=2;y<LH;y++){if(tile(x,y)!==1||tile(x,y-1)!==0)continue;
   const flat=tile(x-1,y)===1&&tile(x+1,y)===1&&tile(x-1,y-1)===0&&tile(x+1,y-1)===0;if(!flat)continue;
   if(x>236&&x<264)continue;const wx=x*TS+8,wy=y*TS+3;
-  if(x-lastTree>9&&rnd()<.35&&tile(x-2,y)===1&&tile(x+2,y)===1&&x<424){lastTree=x;DECO.push({k:"tree",i:(rnd()*DECOM.tree.length)|0,x:wx,y:wy+2,s:.42+rnd()*.28,back:1,f:rnd()<.5});continue}
-  const q=rnd();if(q<.16)DECO.push({k:"bush",i:(rnd()*DECOM.bush.length)|0,x:wx,y:wy,s:.3+rnd()*.22,f:rnd()<.5});else if(q<.24)DECO.push({k:"rock",i:(rnd()*DECOM.rock.length)|0,x:wx,y:wy,s:.22+rnd()*.2,f:rnd()<.5})}})();
+  if(x-lastTree>4&&rnd()<.5&&tile(x-1,y)===1&&tile(x+1,y)===1&&x<424){lastTree=x;const far=rnd()<.5;DECO.push({k:"tree",i:(rnd()*DECOM.tree.length)|0,x:wx,y:wy+2,s:far?.36+rnd()*.12:.5+rnd()*.3,back:1,dark:far,f:rnd()<.5});}
+  const q=rnd();if(q<.22)DECO.push({k:"bush",i:(rnd()*DECOM.bush.length)|0,x:wx,y:wy+1,s:.3+rnd()*.22,f:rnd()<.5});else if(q<.3)DECO.push({k:"rock",i:(rnd()*DECOM.rock.length)|0,x:wx,y:wy+1,s:.22+rnd()*.2,f:rnd()<.5});
+  else if(q<.4)DECO.push({k:"bush",i:(rnd()*DECOM.bush.length)|0,x:wx+(rnd()-.5)*10,y:wy+5,s:.5+rnd()*.3,front:1,f:rnd()<.5});
+  else if(q<.43&&x<424)DECO.push({k:"tree",i:(rnd()*DECOM.tree.length)|0,x:wx,y:wy+14,s:.75+rnd()*.25,front:1,f:rnd()<.5})}
+ DECO.sort((a,b)=>(a.dark?0:1)-(b.dark?0:1))})();
 const DIMG={tree:"trees",rock:"rocks",bush:"bushes"};
-function drawDeco(back){for(const d of DECO){if(!!d.back!==back)continue;const m=DECOM[d.k][d.i],w=m[2]*d.s,h=m[3]*d.s;if(d.x+w<cam.x-20||d.x-w>cam.x+VW+20)continue;const im=IMG[DIMG[d.k]];if(!im.width)continue;
- ctx.save();ctx.translate(d.x,d.y);if(d.f)ctx.scale(-1,1);ctx.drawImage(im,m[0],m[1],m[2],m[3],-w/2,-h,w,h);ctx.restore()}}
+/* capas de árboles lejanos con tinte para dar profundidad */
+const LAYERS=[{f:.25,s:.26,tint:"rgba(150,170,235,.62)",gap:[26,46],hill:"#b9c9f2",n:[]},{f:.5,s:.38,tint:"rgba(120,170,200,.38)",gap:[30,60],hill:"#9fd09a",n:[]}];
+(function(){let sd=777;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;for(const L of LAYERS){let x=0;while(x<2400){L.n.push({x,i:(rnd()*DECOM.tree.length)|0,s:L.s*(.8+rnd()*.45),f:rnd()<.5});x+=L.gap[0]+rnd()*(L.gap[1]-L.gap[0])}L.per=x}})();
+const TINT={};
+function tintedTrees(col){if(TINT[col])return TINT[col];const im=IMG.trees;if(!im.width)return null;const c=mk(im.width,im.height),g=c.getContext("2d");g.drawImage(im,0,0);g.globalCompositeOperation="source-atop";g.fillStyle=col;g.fillRect(0,0,c.width,c.height);return TINT[col]=c}
+function drawLayers(){const camYb=368;
+ for(const L of LAYERS){const tim=tintedTrees(L.tint);const base=VH*.80+(camYb-cam.y)*L.f*.6;
+  ctx.fillStyle=L.hill;ctx.beginPath();ctx.moveTo(0,VH);const off=(cam.x*L.f)%600;for(let x=-off-100;x<VW+200;x+=60){ctx.lineTo(x,base-10-Math.sin((x+off+cam.x*L.f)*.012)*8-Math.sin((x+off+cam.x*L.f)*.031)*4)}ctx.lineTo(VW,VH);ctx.fill();
+  ctx.fillRect(0,base-2,VW,VH);
+  if(!tim)continue;const sx=cam.x*L.f;
+  for(const t of L.n){let x=((t.x-sx)%L.per+L.per)%L.per-60;if(x>VW+60)continue;const m=DECOM.tree[t.i],w=m[2]*t.s,h=m[3]*t.s;ctx.save();ctx.translate(x,base+2);if(t.f)ctx.scale(-1,1);ctx.drawImage(tim,m[0],m[1],m[2],m[3],-w/2,-h,w,h);ctx.restore()}}}
+
+function drawDeco(layer){for(const d of DECO){const L=d.front?2:d.back?0:1;if(L!==layer)continue;const m=DECOM[d.k][d.i],w=m[2]*d.s,h=m[3]*d.s;if(d.x+w<cam.x-20||d.x-w>cam.x+VW+20)continue;let im=IMG[DIMG[d.k]];if(!im.width)continue;if(d.dark)im=tintedTrees("rgba(70,110,140,.28)")||im;
+ const sway=d.k==="tree"?Math.sin(game.t*1.2+d.x*.02)*.012:Math.sin(game.t*2+d.x*.05)*.03;
+ ctx.save();ctx.translate(d.x,d.y);ctx.transform(1,0,sway,1,0,0);if(d.f)ctx.scale(-1,1);if(d.front)ctx.globalAlpha=.95;ctx.drawImage(im,m[0],m[1],m[2],m[3],-w/2,-h,w,h);ctx.restore()}}
 
 /* ================== FONDO Y TILES PRE-DIBUJADOS ================== */
 function mk(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;return c}
@@ -264,18 +280,22 @@ function drawTile(g,x,y,t,tx,ty){
  else if(t===3){g.fillStyle="#c9b6ff";for(let k=0;k<2;k++){g.beginPath();g.moveTo(px+k*8,py+TS);g.lineTo(px+k*8+4,py+5);g.lineTo(px+k*8+8,py+TS);g.fill()}g.fillStyle="#fff";g.fillRect(px+3,py+8,1,4);g.fillRect(px+11,py+8,1,4)}
 }
 function chunk(i){if(chunks[i])return chunks[i];const c=mk(CH*TS,LH*TS),g=c.getContext("2d");const ox=i*CH*TS;
- const grass=IMG.gfill.width>0;
+ const grass=IMG.gfill.width>0&&IMG.stone.width>0;
  let pat=null,spat=null;if(grass){pat=g.createPattern(IMG.gfill,"repeat");spat=g.createPattern(IMG.stone,"repeat");try{pat.setTransform(new DOMMatrix().translate(-ox,0));spat.setTransform(new DOMMatrix().translate(-ox,0))}catch(e){}}
- for(let tx=i*CH;tx<Math.min(LW,(i+1)*CH);tx++)for(let ty=0;ty<LH;ty++){const t=tile(tx,ty);if(t){if(t===1&&grass){const deep=tile(tx,ty-1)===1&&tile(tx,ty-2)===1&&tile(tx,ty-3)===1;g.fillStyle=deep?spat:pat;g.fillRect((tx-i*CH)*TS,ty*TS,TS,TS)}
-   else if(t===4&&grass){const x=(tx-i*CH)*TS,y=ty*TS;g.fillStyle=spat;g.fillRect(x,y,TS,TS);g.fillStyle="#00000030";if(tile(tx,ty+1)!==4)g.fillRect(x,y+TS-3,TS,3);if(tile(tx+1,ty)!==4)g.fillRect(x+TS-2,y,2,TS);g.fillStyle="#ffffff40";if(tile(tx,ty-1)!==4)g.fillRect(x,y,TS,2);if(tile(tx-1,ty)!==4)g.fillRect(x,y,2,TS);g.strokeStyle="#5a3418";g.lineWidth=1;if(tile(tx,ty-1)!==4){g.beginPath();g.moveTo(x,y+.5);g.lineTo(x+TS,y+.5);g.stroke()}if(tile(tx,ty+1)!==4){g.beginPath();g.moveTo(x,y+TS-.5);g.lineTo(x+TS,y+TS-.5);g.stroke()}if(tile(tx-1,ty)!==4){g.beginPath();g.moveTo(x+.5,y);g.lineTo(x+.5,y+TS);g.stroke()}if(tile(tx+1,ty)!==4){g.beginPath();g.moveTo(x+TS-.5,y);g.lineTo(x+TS-.5,y+TS);g.stroke()}}
-   else drawTile(g,(tx-i*CH)*TS,ty*TS,t,tx,ty)}}
- if(grass){const top=IMG.gtop,bot=IMG.gbot,L=IMG.gleft,Rr=IMG.gright;
-  for(let tx=i*CH-1;tx<Math.min(LW,(i+1)*CH)+1;tx++)for(let ty=0;ty<LH;ty++){if(tile(tx,ty)!==1)continue;const x=(tx-i*CH)*TS,y=ty*TS,wx=tx*TS;
-   if(tile(tx+1,ty)!==1&&tile(tx+1,ty)!==4&&tx+1<LW){g.drawImage(Rr,0,(y*1.3)%(Rr.height-16),Rr.width,16,x+TS-8,y,Rr.width*.8,16)}
-   if(tile(tx-1,ty)!==1&&tile(tx-1,ty)!==4&&tx>0){g.drawImage(L,0,(y*1.3)%(L.height-16),L.width,16,x-L.width*.8+8,y,L.width*.8,16)}
-   if(ty+1<LH&&tile(tx,ty+1)!==1&&tile(tx,ty+1)!==4){const sx=wx%(bot.width-TS);g.drawImage(bot,sx,0,TS,bot.height,x,y+TS-6,TS,bot.height)}}
-  for(let tx=i*CH-1;tx<Math.min(LW,(i+1)*CH)+1;tx++)for(let ty=0;ty<LH;ty++){if(tile(tx,ty)!==1)continue;const above=tile(tx,ty-1);if(above===1||above===4)continue;
-   const x=(tx-i*CH)*TS,y=ty*TS,sx=(tx*TS)%(top.width-TS);g.drawImage(top,sx,0,TS,top.height,x,y-12,TS,top.height)}}
+ const isS=t=>t===1||t===4,x0=i*CH,x1=Math.min(LW,(i+1)*CH);
+ for(let tx=x0;tx<x1;tx++)for(let ty=0;ty<LH;ty++){const t=tile(tx,ty);if(!t)continue;const x=(tx-x0)*TS,y=ty*TS;
+  if(!grass||(t!==1&&t!==4)){drawTile(g,x,y,t,tx,ty);continue}
+  const surf=t===1&&!isS(tile(tx,ty-1));g.fillStyle=surf?pat:spat;g.fillRect(x,y,TS,TS);
+  if(!surf){g.fillStyle="#3b200c";if(!isS(tile(tx,ty+1)))g.fillRect(x,y+TS-2,TS,2);if(!isS(tile(tx-1,ty)))g.fillRect(x,y,2,TS);if(!isS(tile(tx+1,ty)))g.fillRect(x+TS-2,y,2,TS);if(t===4&&!isS(tile(tx,ty-1))){g.fillStyle="#ffffff55";g.fillRect(x,y,TS,2)}}}
+ if(grass){const top=IMG.gtop,bot=IMG.gbot;
+  for(let tx=x0-1;tx<x1+1;tx++)for(let ty=1;ty<LH;ty++){if(tile(tx,ty)!==1||isS(tile(tx,ty-1)))continue;const x=(tx-x0)*TS,y=ty*TS,sx=(tx*TS)%(top.width-TS);
+   /* flequillo de pasto sobre la piedra de abajo */
+   if(isS(tile(tx,ty+1)))g.drawImage(bot,sx,0,TS,bot.height,x,y+TS-3,TS,9);
+   /* orillas laterales del pasto */
+   if(!isS(tile(tx-1,ty)))g.drawImage(IMG.gleft,0,30,IMG.gleft.width,30,x-3,y-2,8,18);
+   if(!isS(tile(tx+1,ty)))g.drawImage(IMG.gright,0,30,IMG.gright.width,30,x+TS-5,y-2,8,18);
+   /* hojitas de arriba: casi todo dentro del bloque */
+   g.drawImage(top,sx,0,TS,top.height,x,y-6,TS,18)}}
  return chunks[i]=c}
 
 /* ================== COLISIONES ================== */
@@ -382,26 +402,29 @@ function updateEnemies(dt){
   if(Math.abs(ex-cam.x-VW/2)>VW&&!e.boss)continue;
   e.t+=dt;e.st+=dt;e.hurt=Math.max(0,e.hurt-dt);
   if(e.stun>0){e.stun-=dt;e.frame=3;if(!e.fly){e.vx*=.9;e.vy=Math.min(C.maxFall,e.vy+C.gFall*dt);const r=move(e,dt);e.ground=r.ground}continue}
+  e.cd=Math.max(0,(e.cd||0)-dt);const face=()=>{const want=Math.sign(dx)||e.dir;if(want!==e.dir){e.turn=(e.turn||0)+dt;if(e.turn>.35){e.dir=want;e.turn=0}}else e.turn=0};
+  const edge=()=>{if(!e.ground)return false;const ahead=Math.floor((e.dir>0?e.x+e.w+2:e.x-2)/TS),below=Math.floor((e.y+e.h+2)/TS);const t=tile(ahead,below);return !(solid(t)||t===2)||t===3};
   if(e.type==="slime"){
-   if(e.ground){e.vx*=.8;if(e.st>1.2+Math.random()*.6&&dist<260){e.vy=-260;e.vx=Math.sign(dx)*70;e.dir=Math.sign(dx);e.st=0}}
-   e.vy=Math.min(C.maxFall,e.vy+C.gFall*.8*dt);const r=move(e,dt);e.ground=r.ground;e.frame=!e.ground?2:(e.st<.15?1:(dist<50?3:0));
+   if(dist<220)face();
+   if(e.ground){e.vx*=.8;if(e.st>1.9+Math.random()*.8&&dist<240){e.vy=-240;e.vx=e.dir*60;e.st=0}}
+   e.vy=Math.min(C.maxFall,e.vy+C.gFall*.8*dt);const r=move(e,dt);e.ground=r.ground;e.frame=!e.ground?2:(e.st<.15?1:(dist<55?3:0));
   }else if(e.type==="wolf"){
-   const sameY=Math.abs(dy)<30;
-   if(e.state==="idle"){e.vx=e.dir*45;if(sameY&&dist<170&&Math.sign(dx)===e.dir){e.state="charge";e.st=0}}
-   else if(e.state==="charge"){e.vx=e.dir*(e.st<.3?0:190);if(e.st>1.4){e.state="idle";e.st=0}}
-   /* no caer de las orillas */
-   if(e.ground){const ahead=Math.floor((e.dir>0?e.x+e.w+2:e.x-2)/TS),below=Math.floor((e.y+e.h+2)/TS);const t=tile(ahead,below);if(!(solid(t)||t===2)||t===3){e.dir*=-1;e.vx=e.dir*20;if(e.state==="charge"){e.state="idle"}}}
-   e.vy=Math.min(C.maxFall,e.vy+C.gFall*dt);const r=move(e,dt);e.ground=r.ground;if(r.wallL||r.wallR){e.dir*=-1}
-   e.frame=e.state==="charge"&&e.st>.3?2:(e.state==="charge"?0:((e.t*6|0)%2?2:0));
+   const see=Math.abs(dy)<40&&dist<230;
+   if(e.state==="idle"){e.vx=e.dir*38;if(see){face();if(Math.sign(dx)===e.dir&&dist<170&&e.cd<=0){e.state="wind";e.st=0}}if(edge()){e.dir*=-1}}
+   else if(e.state==="wind"){e.vx=0;if(e.st>.65){e.state="charge";e.st=0}}
+   else if(e.state==="charge"){e.vx=e.dir*150;if(e.st>.9||edge()){e.state="idle";e.st=0;e.cd=1.5;e.vx=0}}
+   e.vy=Math.min(C.maxFall,e.vy+C.gFall*dt);const r=move(e,dt);e.ground=r.ground;if(r.wallL||r.wallR){e.dir*=-1;if(e.state==="charge"){e.state="idle";e.cd=1.2}}
+   e.frame=e.state==="charge"?2:(e.state==="wind"?0:((e.t*5|0)%2?2:0));e.shake=e.state==="wind"?Math.sin(e.st*60)*1.2:0;
   }else if(e.type==="bat"){
-   if(e.state==="idle"){e.x=e.hx+Math.sin(e.t*1.5)*30;e.y=e.hy+Math.sin(e.t*3)*8;e.frame=0;e.dir=Math.sign(dx)||-1;if(dist<170){e.state="charge";e.st=0}}
-   else if(e.state==="charge"){e.frame=1;if(e.st>.55){e.state="dash";e.st=0;const n=dist||1;e.vx=dx/n*230;e.vy=dy/n*230;e.dir=Math.sign(dx)}}
+   if(dist<260&&e.state!=="dash")e.dir=Math.sign(dx)||e.dir;
+   if(e.state==="idle"){e.x=e.hx+Math.sin(e.t*1.5)*30;e.y=e.hy+Math.sin(e.t*3)*8;e.frame=0;if(dist<160&&e.cd<=0){e.state="charge";e.st=0}}
+   else if(e.state==="charge"){e.frame=1;e.y+=Math.sin(e.st*40)*.3;if(e.st>.9){e.state="dash";e.st=0;const n=dist||1;e.vx=dx/n*180;e.vy=dy/n*180;e.dir=Math.sign(dx)||e.dir}}
    else if(e.state==="dash"){e.frame=2;e.x+=e.vx*dt;e.y+=e.vy*dt;if(e.st>.7){e.state="back";e.st=0}}
-   else{e.frame=0;const bx=e.hx-e.x,by=e.hy-e.y,n=Math.hypot(bx,by);if(n<4){e.state="idle";e.t=0}else{e.x+=bx/n*90*dt;e.y+=by/n*90*dt}}
+   else{e.frame=0;const bx=e.hx-e.x,by=e.hy-e.y,n=Math.hypot(bx,by);if(n<4){e.state="idle";e.t=0;e.cd=1.6}else{e.x+=bx/n*80*dt;e.y+=by/n*80*dt}}
   }else if(e.type==="cat"){
-   if(e.state==="idle"){e.vx=e.dir*30;e.frame=(e.t*3|0)%2?1:0;if(Math.abs(dy)<30&&dist<46){e.state="swipe";e.st=0;e.dir=Math.sign(dx)}}
-   else{e.vx=0;e.frame=e.st<.35?1:2;if(e.st>.35&&e.st<.55&&!e.hitDone){const hb={x:e.dir>0?e.x+e.w:e.x-22,y:e.y,w:22,h:e.h};if(overlap(hb,P)){if(P.parry)parryEnemy(e);else hurtPlayer(ex);e.hitDone=1}}if(e.st>.9){e.state="idle";e.st=0;e.hitDone=0}}
-   if(e.ground){const ahead=Math.floor((e.dir>0?e.x+e.w+2:e.x-2)/TS),below=Math.floor((e.y+e.h+2)/TS);const t=tile(ahead,below);if(!(solid(t)||t===2)||t===3)e.dir*=-1}
+   if(e.state==="idle"){if(dist<130&&Math.abs(dy)<40){face();e.vx=e.dir*18}else{e.vx=e.dir*26;if(edge())e.dir*=-1}e.frame=(e.t*3|0)%2?1:0;if(Math.abs(dy)<30&&dist<48&&Math.sign(dx)===e.dir&&e.cd<=0){e.state="swipe";e.st=0}}
+   else{e.vx=0;e.frame=e.st<.6?1:(e.st<.85?2:0);e.shake=e.st<.6?Math.sin(e.st*50)*.8:0;if(e.st>.6&&e.st<.8&&!e.hitDone){const hb={x:e.dir>0?e.x+e.w:e.x-22,y:e.y,w:22,h:e.h};if(overlap(hb,P)){if(P.parry)parryEnemy(e);else hurtPlayer(ex);e.hitDone=1}}if(e.st>1.3){e.state="idle";e.st=0;e.hitDone=0;e.cd=1.0}}
+   if(edge()&&e.state==="idle")e.dir*=-1;
    e.vy=Math.min(C.maxFall,e.vy+C.gFall*dt);const r=move(e,dt);e.ground=r.ground;if(r.wallL||r.wallR)e.dir*=-1;
   }else if(e.type==="eye"){
    if(!game.bossOn){if(P.x>426*TS){game.bossOn=true;e.st=0;SFX.boss();game.shake=.4}else{e.frame=0;continue}}
@@ -464,12 +487,13 @@ function draw(){
   for(let x=off,k=0;x<VW;x+=w,k++){if(k%2){ctx.save();ctx.translate(x+w,yy);ctx.scale(-1,1);ctx.drawImage(im,0,0,w,h);ctx.restore()}else ctx.drawImage(im,x,yy,w,h)}}
   else{ctx.fillStyle="#9db4f5";ctx.fillRect(0,0,VW,VH)}}
  for(const st of TWINK){ctx.globalAlpha=.3+.7*Math.abs(Math.sin(st.p+game.t*1.5));ctx.fillStyle="#fff";ctx.fillRect(st.x,st.y,st.r,st.r)}ctx.globalAlpha=1;
+ drawLayers();
  let sx=0,sy=0;if(game.shake>0){sx=(Math.random()-.5)*game.shake*16;sy=(Math.random()-.5)*game.shake*16}
  ctx.save();ctx.translate(-Math.round(cam.x)+sx,-Math.round(cam.y)+sy);
  /* tiles */
- drawDeco(true);
+ drawDeco(0);
  const c0=Math.floor(cam.x/(CH*TS)),c1=Math.floor((cam.x+VW)/(CH*TS));for(let i=c0;i<=c1;i++)if(i>=0&&i*CH<LW)ctx.drawImage(chunk(i),i*CH*TS,0);
- drawDeco(false);
+ drawDeco(1);
  /* letreros */
  for(const g of SIGNS){if(g.x<cam.x-200||g.x>cam.x+VW+50)continue;ctx.fillStyle="#7a4b2a";ctx.fillRect(g.x+6,g.y-16,3,16);ctx.font="600 9px Fredoka,sans-serif";const w=ctx.measureText(g.t).width+12;ctx.fillStyle="#fff1f8";ctx.strokeStyle="#b65f99";ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect?ctx.roundRect(g.x+8-w/2,g.y-34,w,17,5):ctx.rect(g.x+8-w/2,g.y-34,w,17);ctx.fill();ctx.stroke();ctx.fillStyle="#6b2c5c";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(g.t,g.x+8,g.y-25.5)}
  /* checkpoints */
@@ -481,11 +505,11 @@ function draw(){
  /* enemigos */
  for(const e of ENS){if(!e.alive)continue;if(e.x<cam.x-100||e.x>cam.x+VW+100)continue;if(e.boss&&!game.bossOn&&!e.dead){spr("eye",0,e.x+e.w/2,e.y+e.h+13,e.k,false,.35);continue}
   const fr=e.dead?4:(e.frame||0);let flip=false;
-  if(e.type==="wolf")flip=e.dir>0&&fr!==1;if(e.type==="bat")flip=fr===2?e.dir>0:false;if(e.type==="cat")flip=e.dir<0&&fr===2;if(e.type==="eye")flip=fr===2&&P.x<e.x;
+  if(e.type==="wolf")flip=e.dir>0;if(e.type==="bat")flip=fr===2?e.dir>0:e.dir<0;if(e.type==="cat")flip=e.dir<0;if(e.type==="eye")flip=fr===2&&P.x<e.x;
   const yoff=e.type==="eye"?13:(e.fly?7:1);
   const a=e.dead&&e.dead<.4?e.dead/.4:1;
   if(e.hurt>0){ctx.save();ctx.filter="brightness(2.2)";}
-  spr(e.type,e.boss&&e.hurt>0&&!e.dead?3:fr,e.x+e.w/2,e.y+e.h+yoff-(e.type==="eye"?0:0),e.k,flip,a);
+  spr(e.type,e.boss&&e.hurt>0&&!e.dead?3:fr,e.x+e.w/2+(e.shake||0),e.y+e.h+yoff-(e.type==="eye"?0:0),e.k,flip,a);
   if(e.hurt>0)ctx.restore()}
  /* balas del jefe */
  for(const b of BUL){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.t*6);ctx.fillStyle=b.friend?"#ff8fc8":"#c77dff";ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=8;ctx.beginPath();ctx.moveTo(0,-6);ctx.lineTo(4,0);ctx.lineTo(0,6);ctx.lineTo(-4,0);ctx.fill();ctx.restore()}
@@ -493,7 +517,8 @@ function draw(){
  for(const s of SHOTS){const sp=Math.hypot(s.vx,s.vy)||1;for(let k=1;k<=3;k++){ctx.globalAlpha=.35-k*.09;spr("star",0,s.x-s.vx/sp*k*5,s.y-s.vy/sp*k*5+6,.2-k*.03,false)}ctx.globalAlpha=1;spr("star",0,s.x,s.y+6,.2,false)}
  /* jugador */
  for(const t of P.trail){const[n,f]=["run",2];spr(n,f,t.x+5,t.y+t.h+1||t.y+25,GK.run,t.f<0,t.t*2)}
- if(!(P.inv>0&&((P.inv*14|0)%2))){const[n,f]=playerFrame(P);const idle=n==="idle";const br=idle?1+Math.sin(game.t*2.4)*.012:1;ctx.save();ctx.translate(P.x+P.w/2,P.y+P.h+1);ctx.scale(1/br*1,br);spr(n,f,0,0,GK[n],P.face<0);ctx.restore()}
+ if(!(P.inv>0&&((P.inv*14|0)%2))){const[n,f]=playerFrame(P);const idle=n==="idle";const ph=Math.sin(game.t*5);const br=idle?1+ph*.035:1;ctx.save();ctx.translate(P.x+P.w/2,P.y+P.h+1);ctx.scale(idle?1-ph*.025:1,br);spr(n,f,0,0,GK[n],P.face<0);ctx.restore()}
+ drawDeco(2);
  /* efectos */
  for(const f of FX){const k=f.size*(f.type==="hit"?.42:.3);spr(f.type,f.frame,f.x,f.y+META[f.type].h*k/2,k*(1+f.t/f.dur*.4),false,1-f.t/f.dur)}
  for(const p of PARTS){ctx.globalAlpha=1-p.t/p.d;ctx.fillStyle=p.col;ctx.fillRect(p.x-1.5,p.y-1.5,3,3)}ctx.globalAlpha=1;
