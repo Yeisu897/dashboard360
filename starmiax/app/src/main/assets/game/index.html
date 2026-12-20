@@ -150,14 +150,14 @@ function tone(f,d,type="square",vol=.08,slide=0,when=0){const a=AC;if(!a||muted)
 function noise(d,vol=.1){const a=AC;if(!a||muted)return;const b=a.createBuffer(1,a.sampleRate*d,a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=(Math.random()*2-1)*(1-i/c.length);const s=a.createBufferSource(),g=a.createGain();g.gain.value=vol;s.buffer=b;s.connect(g).connect(a.destination);s.start()}
 const SFX={jump:()=>tone(380,.14,"square",.05,2.2),djump:()=>{tone(620,.12,"triangle",.07,1.8);tone(930,.1,"triangle",.04,1.5,.04)},
  shoot:()=>{tone(1200,.07,"triangle",.03,.6);const n=performance.now();if(n-voxShot>140){voxShot=n;vox((voxPiu++)%2?"piu":"pium",.55)}},hit:()=>{tone(220,.08,"square",.05,.5);noise(.06,.05)},stomp:()=>{tone(160,.12,"square",.08,2.5);noise(.08,.06)},
- star:()=>{tone(1047,.08,"triangle",.07);tone(1568,.14,"triangle",.07,1,.06)},hurt:()=>{tone(300,.3,"sawtooth",.05,.3);noise(.12,.04);vox(["ay","auch","kya"][Math.random()*3|0],.95)},
+ star:()=>{tone(1047,.08,"triangle",.07);tone(1568,.14,"triangle",.07,1,.06)},hurt:()=>{tone(300,.3,"sawtooth",.05,.3);noise(.12,.04);vox(["ay","auch","kya","ugh"][Math.random()*4|0],.95)},
  dash:()=>noise(.14,.09),land:()=>tone(120,.05,"sine",.08,.6),kill:()=>{noise(.2,.08);tone(500,.2,"square",.05,.3)},
  cp:()=>[660,880,1320].forEach((f,i)=>tone(f,.18,"triangle",.07,1,i*.08)),boss:()=>{tone(90,.6,"sawtooth",.1,.5);noise(.5,.08)},
  swing:()=>{noise(.07,.05);tone(500,.06,"triangle",.04,.5);if(Math.random()<.6)vox(Math.random()<.5?"hah":"hyah",.7)},parry:()=>{tone(1320,.08,"square",.07);tone(1760,.18,"triangle",.08,1.2,.05);noise(.05,.05)},
  win:()=>[523,659,784,1047,784,1047,1319].forEach((f,i)=>tone(f,.3,"triangle",.08,1,i*.13))};
 
 /* ================== VOCES (Fish Audio) ================== */
-const VOX={};["ay","auch","kya","pium","piu","hah","hyah","title","lose"].forEach(n=>{const a=new Audio("snd/v_"+n+".mp3");a.preload="auto";VOX[n]=a});
+const VOX={};["ay","auch","kya","ugh","pium","piu","hah","hyah","title","lose"].forEach(n=>{const a=new Audio("snd/v_"+n+".mp3");a.preload="auto";VOX[n]=a});
 let voxShot=0,voxPiu=0,titleSaid=false;
 function vox(n,vol=.85){if(muted)return;const b=VOX[n];if(!b||b.error)return;try{const a=b.cloneNode();a.volume=vol;const q=a.play();if(q)q.catch(()=>{})}catch(e){}}
 function sayTitle(){if(titleSaid||muted)return;const b=VOX.title;if(!b||b.error)return;titleSaid=true;try{const q=b.play();if(q)q.catch(()=>{titleSaid=false})}catch(e){titleSaid=false}}
